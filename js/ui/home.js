@@ -100,7 +100,7 @@ function startArea(t) {
     return t.mock.remainingMs > 0
       ? html`<button class="cta" type="button" data-act="mock">모의고사 이어서 풀기<small>${t.mock.answered} / ${t.mock.total} · ${Math.ceil(t.mock.remainingMs / 60000)}분 남음</small></button>`
       : html`<div class="resume-alt"><button class="btn-text muted" type="button" data-act="mock-drop">채점 없이 그만두기</button></div>
-        <button class="cta" type="button" data-act="mock">시간이 끝난 모의고사 채점하기</button>`;
+        <button class="cta" type="button" data-act="mock" data-grade="1">시간이 끝난 모의고사 채점하기</button>`;
   }
   if (t.session) {
     const name = MODE_LABEL[t.session.mode];
@@ -182,7 +182,7 @@ function extraRows(t) {
   const m = t.mockToday;
   const done = ctx.engine.mockResults().length;
   let sub = done ? `지난 결과 ${done}회 · 시험처럼 시간 재고 풀기` : '시험처럼 시간 재고 풀기';
-  if (t.mock) sub = `푸는 중 · ${t.mock.total}문항 가운데 ${t.mock.answered}문항에 답함`;
+  if (t.mock) sub = t.mock.remainingMs > 0 ? `푸는 중 · ${t.mock.total}문항 가운데 ${t.mock.answered}문항에 답함` : '시간이 끝났어요 · 채점 전';
   else if (m && !m.done) sub = `오늘은 모의고사 ${m.variant}를 치르는 날이에요`;
   else if (m) {
     const rv = ctx.engine.mockReview();
@@ -229,7 +229,8 @@ function onClick(e) {
     case 'resume': nav.resumeSession(); break;
     case 'discard': eng.discardSession(); render(); break;
     case 'plate': nav.tab('browse', { view: 'plate' }); break;
-    case 'mock': nav.openMock(); break;
+    // 시간이 끝난 모의고사는 [시간이 끝난 모의고사 채점하기]만 바로 채점하고, 다른 '모의고사' 버튼은 먼저 묻는다(mock.js open).
+    case 'mock': nav.openMock({ grade: b.dataset.grade === '1' }); break;
     case 'mock-drop': nav.dropMock(); break;
     case 'mock-review': nav.startSession({ mode: 'mockWrong', mockId: b.dataset.mock }); break;
     case 'main-first': mainFirst = eng.today().day; render(); break;

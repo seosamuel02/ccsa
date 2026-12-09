@@ -243,7 +243,8 @@ export function startShell() {
   // 새로 고침 전에 문제를 풀던 중이었으면 바로 이어 간다.
   const today = ctx.engine.today();
   if (view === 'quiz' && today.session) resumeSession({ instant: true });
-  else if (view === 'mock' && today.mock) mock.open({ resume: true, instant: true });
+  // 모의고사 화면에 있던 채로 꺼졌으면 그 화면으로 돌아간다. 그사이 시간이 끝났으면 화면을 보고 있을 때처럼 바로 제출한다.
+  else if (view === 'mock' && today.mock) mock.open({ instant: true, grade: true });
 
   const boot = $('#s-boot');
   whenDone(reduced() ? null : anim(boot, [{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: 'ease-out', fill: 'forwards' })).then(() => {

@@ -339,7 +339,7 @@ async function askLive(over) {
           ],
         },
   );
-  if (r === 'go') open(); // 시간이 끝났으면 열자마자 채점해 결과를 보여 준다
+  if (r === 'go') open({ grade: over }); // 시간이 끝난 모의고사의 [채점하기]는 열자마자 채점해 결과를 보여 준다
   else if (r === 'drop') drop();
 }
 
@@ -409,15 +409,18 @@ function enter(mock, { instant = false } = {}) {
 }
 
 // 홈 · 진행 화면에서 부른다. result: 지난 모의고사의 id(결과만 다시 본다).
-export function open({ instant = false, result = null } = {}) {
+// 시간이 끝났는데 아직 채점하지 않은 모의고사는 막는 시트([채점하기] · [채점 없이 그만두기])로 먼저 묻는다(검수 N-3).
+// grade: 묻지 않고 바로 채점한다(홈의 [시간이 끝난 모의고사 채점하기] · 막는 시트의 [채점하기] · 시험 화면에서 꺼졌다 다시 열린 경우).
+export function open({ instant = false, result = null, grade = false } = {}) {
   if (result) {
     const r = ctx.engine.mockResult(result);
     if (r) showResult(r);
     return;
   }
   const live = ctx.engine.resumeMock();
-  if (live) enter(live, { instant });
-  else startSheet();
+  if (!live) startSheet();
+  else if (grade || live.remainingMs() > 0) enter(live, { instant });
+  else if (!$('#sheets').children.length) askLive(true);
 }
 
 function onClick(e) {
