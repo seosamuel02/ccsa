@@ -60,6 +60,11 @@ export function openSheet({ title, text, body, actions = [], dismiss = true, onM
   });
 }
 
+// 열려 있는 시트를 묻지 않고 치운다(모의고사 시간이 끝났을 때처럼 화면이 통째로 바뀔 때). 기다리던 쪽은 그대로 끝난다.
+export function closeSheets() {
+  for (const wrap of [...$('#sheets').children]) wrap.remove();
+}
+
 export function confirmSheet({ title, text, ok = '확인', cancel = '취소', danger = false }) {
   return openSheet({
     title,

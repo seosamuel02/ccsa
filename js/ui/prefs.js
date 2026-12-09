@@ -2,8 +2,9 @@
 import { $, $$, html, icon, fmtStamp, fmtMDW, dayParts } from './dom.js';
 import { ctx, nav, LS, uiPrefs, setUiPrefs } from './ctx.js';
 import { openSheet, confirmSheet, toast, dismissToast } from './sheet.js';
-import { exportBackup, importBackup } from './backup.js';
+import { exportBackup, importBackup, exportUnread, hasUnread, unreadKB } from './backup.js';
 import { applyUpdate, checkUpdate, swVersion } from './sw-client.js';
+import { reloadAfterRefusal } from './sync.js';
 
 const TS = [0.9, 1, 1.1, 1.2];
 const THEMES = ['system', 'light', 'dark'];
@@ -18,6 +19,8 @@ const action = (act, title, sub, value, cls = '') => html`<button class="row" ty
   <span class="row-main"><b class="${cls}">${title}</b>${sub ? html`<span>${sub}</span>` : ''}</span><span class="row-val">${value || ''}${icon('chev', 'chev')}</span></button>`;
 
 function storageText() {
+  // 가득 참: 저장돼 있던 기록은 읽히고 새로 쓰기만 안 된다. 저장소 자체가 없는 경우와는 다르게 알린다.
+  if (ctx.store.status === 'full') return ['저장 공간이 가득 참', '지금까지의 기록은 남아 있지만 새로 푼 것은 저장되지 않아요. 기록을 내보내 두고 기기의 저장 공간을 비워 주세요.'];
   if (ctx.store.volatile) return ['저장되지 않음', '이 브라우저 설정에서는 기록을 저장할 수 없어요. 창을 닫으면 사라져요.'];
   const where = ctx.standalone ? '홈 화면 앱' : '사파리 탭 · 홈 화면에 추가하면 더 안전해요';
   if (ctx.persisted === true) return ['이 기기에 계속 저장됨', where];
@@ -66,6 +69,7 @@ export function render(opts) {
         <div class="row"><span class="row-main"><b>${stTitle}</b><span>${stSub}</span></span><span class="row-val">${kb}KB</span></div>
         ${action('export', '백업 내보내기', backupAt ? `마지막 백업 ${fmtStamp(backupAt)}` : '아직 백업한 적이 없어요')}
         ${action('import', '백업 가져오기', '다른 기기나 전에 내보낸 기록으로 바꾸기')}
+        ${hasUnread() ? action('unread', '읽지 못한 기록 내보내기', '깨진 기록처럼 앱이 열지 못한 예전 기록이 남아 있어요', `${unreadKB()}KB`) : ''}
         ${action('reset', '진도 지우기', '이 기기의 학습 기록을 모두 지워요', '', 'danger-text')}
       </div>
       <p class="group-note">홈 화면에서 앱 아이콘을 지우면 기록도 같이 지워져요. 지우기 전에 백업하세요. 기록은 기기마다 따로 저장돼요.</p>
@@ -134,12 +138,18 @@ async function resetProgress() {
     actions: [{ id: 'cancel', label: '그만두기', kind: 'primary' }, { id: 'wipe', label: '모두 지우기', kind: 'danger' }],
   });
   if (second !== 'wipe') return;
-  LS.set('ccsa.keep', ctx.engine.settings.get());
-  ctx.store.clear();
+  // 엔진이 설정은 남기고 진도만 비운 기록을 써 넣는다. 저장소를 통째로 비우는 것과 달리 다른 탭도 바뀐 것을 알아챈다.
+  const r = ctx.engine.resetProgress({ keepSettings: true });
+  if (!r.ok) {
+    if (r.reason === 'stale') reloadAfterRefusal(); // 다른 탭이 기록을 바꿨다 → 새로 읽은 뒤 다시 하게 한다
+    else toast(r.reason === 'quota' ? '저장 공간이 가득 차서 지우지 못했어요. 기기의 저장 공간을 비운 뒤 다시 해 주세요.' : '지우지 못했어요. 다시 해 주세요.');
+    return;
+  }
   LS.del('ccsa.sesslog');
   LS.del('ccsa.backupAt');
   try {
     sessionStorage.removeItem('ccsa.tab'); // 지운 뒤에는 홈에서 다시 시작한다
+    sessionStorage.removeItem('ccsa.view');
   } catch {
     // 못 지워도 설정 탭으로 돌아올 뿐이다.
   }
@@ -150,6 +160,7 @@ async function onAct(act) {
   switch (act) {
     case 'export': exportBackup(); break;
     case 'import': importBackup(); break;
+    case 'unread': exportUnread(); break;
     case 'reset': resetProgress(); break;
     case 'rest': restDays(); break;
     case 'a2hs': nav.a2hsSheet(); break;

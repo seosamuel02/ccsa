@@ -143,7 +143,9 @@ export function applyAttempt(item, a) {
 }
 
 // 모의고사 채점(learn_spec 3.4). marked = '다시 보기' 표시.
+// 안 답한 문항(selectedId 없음)은 시도로 치지 않는다. 점수에서는 오답이지만 문항 진도는 손대지 않는다(12-10 변경).
 export function applyMockAttempt(item, a) {
+  if (a.selectedId == null) return { clean: false, firstExposure: false, becameLeech: false };
   const firstExposure = item.seenCount === 0;
   const attemptedToday = item.lastAttemptDay === a.today;
   const wasLeech = item.leech;

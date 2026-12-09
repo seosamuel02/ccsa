@@ -1,6 +1,6 @@
 // 홈: 오늘 할 일을 보고 세션을 시작한다. 숫자는 전부 엔진(today)에서 온다.
 import { $, $$, html, icon, fmtExam } from './dom.js';
-import { ctx, nav, LS } from './ctx.js';
+import { ctx, nav, LS, saveText } from './ctx.js';
 import { anim, spring, reduced, haptic, countTo } from './motion.js';
 import { toast } from './sheet.js';
 
@@ -14,6 +14,15 @@ const DAY = 86400000;
 
 let size = 20;
 let last = null; // 지난번에 그린 값(바뀐 것만 움직이려고)
+let mainFirst = null; // 모의고사 날에 '오늘 할 일 먼저'를 고른 학습일(그날만)
+
+// 실전 단계(D-3 · D-2)에 먼저 권할 것: 그날의 모의고사 → 그 오답 복습 → (없으면) 오늘 할 일
+function mockStep(t) {
+  if (!nav.mockReady || !t.mockToday) return null;
+  if (!t.mockToday.done) return { take: t.mockToday.variant };
+  const rv = ctx.engine.mockReview();
+  return rv && rv.remaining > 0 ? { review: rv } : null;
+}
 
 export function init() {
   const el = $('#s-home');
@@ -25,6 +34,14 @@ export function init() {
 function title(t) {
   if (t.dDay > 0) return html`시험까지<span class="num">${t.dDay}</span>일`;
   return t.dDay === 0 ? '오늘 시험이에요' : '시험이 끝났어요';
+}
+
+// 날짜별 안내 한 줄은 엔진이 준다. 문장으로 끝나는 세 가지만 화면의 말투로 바꿔 쓴다(나머지는 낱말 묶음이라 그대로).
+function guideText(t) {
+  if (t.phase === 'after') return '시험일이 지났어요';
+  if (t.phase === 'examDay') return '오전 워밍업 30문항 이하 · 시험 전에는 앱을 닫아요';
+  if (t.phase === 'intake' && t.counts.new === 0) return '새 문항은 모두 봤어요 · 복습을 이어 가요';
+  return t.guide;
 }
 
 function backupNote(t) {
@@ -39,20 +56,22 @@ function backupNote(t) {
 function banners(t) {
   const out = [];
   const save = ctx.engine.saveStatus();
-  if (!save.ok) {
-    out.push(html`<div class="note err" role="alert">${icon('warn')}<span>${save.message || '기록을 저장하지 못했습니다.'}</span></div>`);
-  } else if (ctx.store.volatile) {
+  if (ctx.store.volatile) {
+    // 저장소를 쓸 수 없는 환경(store.status 'none')
     out.push(html`<div class="note warn" role="alert">${icon('warn')}<span>이 브라우저 설정에서는 기록이 저장되지 않아요. 창을 닫으면 사라져요.</span></div>`);
+  } else if (!save.ok) {
+    // 저장 공간이 가득 찬 채로 열린 경우('full')도 여기로 온다(엔진이 처음부터 quota로 알린다). 기록은 읽혀서 진도는 그대로 보인다.
+    out.push(html`<div class="note err" role="alert">${icon('warn')}<span>${saveText(save)}</span></div>`);
   }
   if (ctx.engine.notices().clockBack) {
     out.push(html`<button class="note warn" type="button" data-act="clock">${icon('warn')}<span>기기 날짜가 마지막 기록보다 앞이에요. <b>기기 날짜에 맞추기</b></span>${icon('chev', 'chev')}</button>`);
   }
   if (!ctx.standalone) {
     out.push(html`<button class="note" type="button" data-act="a2hs">${icon('plus')}<span><b>홈 화면에 추가</b>하면 기록이 지워지지 않아요</span>${icon('chev', 'chev')}</button>`);
-  } else {
-    const text = backupNote(t);
-    if (text) out.push(html`<button class="note" type="button" data-act="backup">${icon('share')}<span>${text} <b>백업하기</b></span>${icon('chev', 'chev')}</button>`);
   }
+  // 백업 알림은 사파리 탭에서도 띄운다(탭의 기록이 오히려 지워지기 쉽다).
+  const text = backupNote(t);
+  if (text) out.push(html`<button class="note" type="button" data-act="backup">${icon('share')}<span>${text} <b>백업하기</b></span>${icon('chev', 'chev')}</button>`);
   return out;
 }
 
@@ -78,18 +97,31 @@ function todayList(t) {
 
 function startArea(t) {
   if (t.mock) {
-    return html`<button class="cta" type="button" data-act="mock-resume">모의고사 이어서<small>${t.mock.answered} / ${t.mock.total}</small></button>`;
+    return t.mock.remainingMs > 0
+      ? html`<button class="cta" type="button" data-act="mock">모의고사 이어서 풀기<small>${t.mock.answered} / ${t.mock.total} · ${Math.ceil(t.mock.remainingMs / 60000)}분 남음</small></button>`
+      : html`<div class="resume-alt"><button class="btn-text muted" type="button" data-act="mock-drop">채점 없이 그만두기</button></div>
+        <button class="cta" type="button" data-act="mock">시간이 끝난 모의고사 채점하기</button>`;
   }
   if (t.session) {
     const name = MODE_LABEL[t.session.mode];
     return html`<div class="resume-alt"><button class="btn-text muted" type="button" data-act="discard">이 세션은 그만두고 새로 시작</button></div>
       <button class="cta" type="button" data-act="resume">${name ? `${name} ` : ''}이어서 풀기<small>${t.session.done} / ${t.session.total}</small></button>`;
   }
+  const step = mockStep(t);
+  if (step && mainFirst !== t.day) {
+    const alt = t.main.remaining > 0
+      ? html`<div class="resume-alt"><button class="btn-text muted" type="button" data-act="main-first">오늘 할 일 먼저 풀기</button></div>`
+      : '';
+    return step.take
+      ? html`${alt}<button class="cta" type="button" data-act="mock">모의고사 ${step.take} 시작</button>`
+      : html`${alt}<button class="cta" type="button" data-act="mock-review" data-mock="${step.review.mockId}">모의고사 오답 복습<small>${step.review.remaining}문항</small></button>`;
+  }
   const opt = t.sizes.find((s) => s.size === size);
   const cta = opt && opt.count > 0
     ? html`<button class="cta" type="button" data-act="start">${opt.count}문항 시작<small>약 ${opt.minutes}분</small></button>`
     : html`<button class="cta" type="button" data-act="start" aria-disabled="true">${t.goalMet ? '오늘 할 일을 다 했어요' : '지금 낼 문항이 없어요'}</button>`;
-  return html`<div class="seg seg-count" role="radiogroup" aria-label="한 번에 풀 문항 수" style="--n:4;--i:${SIZES.indexOf(size)}">
+  return html`${step ? html`<div class="resume-alt"><button class="btn-text" type="button" data-act="mock-first">${step.take ? `모의고사 ${step.take} 먼저` : '모의고사 오답 복습 먼저'}</button></div>` : ''}
+    <div class="seg seg-count" role="radiogroup" aria-label="한 번에 풀 문항 수" style="--n:4;--i:${SIZES.indexOf(size)}">
       <span class="seg-thumb"></span>
       ${SIZES.map((n) => html`<button type="button" role="radio" aria-checked="${String(n === size)}" data-size="${n}">${n}</button>`)}
     </div>${cta}`;
@@ -111,7 +143,7 @@ export function render({ animate = false } = {}) {
     <header class="home-head">
       <h1 class="home-title">${title(t)}</h1>
       <p class="home-sub">${fmtExam(t.examAt)} · CCSA R82</p>
-      <p class="home-guide">${t.guide}${t.restDay ? ' · 오늘은 쉬는 날' : ''}</p>
+      <p class="home-guide">${guideText(t)}${t.restDay ? ' · 오늘은 쉬는 날' : ''}</p>
     </header>
     ${banners(t)}
     <section class="card" aria-labelledby="h-today">
@@ -148,7 +180,14 @@ export function render({ animate = false } = {}) {
 function extraRows(t) {
   if (!nav.mockReady || t.phase === 'after' || t.phase === 'examDay') return '';
   const m = t.mockToday;
-  const sub = !m ? '시험처럼 시간 재고 풀기' : m.done ? `오늘 모의고사 ${m.variant}를 치렀어요` : `오늘은 모의고사 ${m.variant}를 치르는 날이에요`;
+  const done = ctx.engine.mockResults().length;
+  let sub = done ? `지난 결과 ${done}회 · 시험처럼 시간 재고 풀기` : '시험처럼 시간 재고 풀기';
+  if (t.mock) sub = `푸는 중 · ${t.mock.total}문항 가운데 ${t.mock.answered}문항에 답함`;
+  else if (m && !m.done) sub = `오늘은 모의고사 ${m.variant}를 치르는 날이에요`;
+  else if (m) {
+    const rv = ctx.engine.mockReview();
+    sub = rv && rv.remaining > 0 ? `오늘 모의고사 ${m.variant}를 치렀어요 · 오답 복습 ${rv.remaining}문항 남음` : `오늘 모의고사 ${m.variant}와 오답 복습을 마쳤어요`;
+  }
   return html`<button class="rowcard pressable" type="button" data-act="mock">
     <span><b>모의고사</b><span>${sub}</span></span>${icon('chev', 'chev')}</button>`;
 }
@@ -191,7 +230,10 @@ function onClick(e) {
     case 'discard': eng.discardSession(); render(); break;
     case 'plate': nav.tab('browse', { view: 'plate' }); break;
     case 'mock': nav.openMock(); break;
-    case 'mock-resume': nav.openMock({ resume: true }); break;
+    case 'mock-drop': nav.dropMock(); break;
+    case 'mock-review': nav.startSession({ mode: 'mockWrong', mockId: b.dataset.mock }); break;
+    case 'main-first': mainFirst = eng.today().day; render(); break;
+    case 'mock-first': mainFirst = null; render(); break;
     case 'a2hs': nav.a2hsSheet(); break;
     case 'backup': nav.tab('prefs', { open: 'export' }); break;
     case 'clock': eng.resyncClock(); render(); toast('기기 날짜에 맞췄어요.'); break;

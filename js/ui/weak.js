@@ -16,6 +16,11 @@ export function render() {
   if (t.phase === 'final') {
     extra.push(row(html`data-mode="quick"`, '전체 빠른 확인', '숙달한 문항을 무작위로 한 번씩', '', false));
   }
+  // 마지막 모의고사에서 틀렸거나 표시한 문항(치른 적이 있을 때만 줄이 생긴다)
+  const rv = nav.mockReady ? ctx.engine.mockReview() : null;
+  const mockRow = rv && rv.total > 0
+    ? row(html`data-mode="mockWrong" data-mock="${rv.mockId}"`, '모의고사 오답', rv.remaining > 0 ? '마지막 모의고사에서 틀렸거나 표시한 문항' : '모두 한 번씩 다시 풀었어요', count(rv.remaining > 0 ? rv.remaining : rv.total), false)
+    : '';
   $('#s-weak').innerHTML = html`<div class="scroll"><div class="weak-body fill">
     <header class="page-head" style="padding-left:2px;padding-right:2px">
       <h1 class="page-title">약점</h1>
@@ -32,6 +37,7 @@ export function render() {
       ${row(html`data-mode="leech"`, '자주 틀리는 문항', '서로 다른 날 세 번 이상 틀린 문항', count(w.leech), w.leech === 0)}
       ${row(html`data-mode="todayWrong"`, '오늘 틀린 문항 다시', '오늘 틀렸거나 한국어를 본 문항', count(w.todayWrong), w.todayWrong === 0)}
       ${row(html`data-mode="starred"`, '별표한 문항', '문제 화면의 별로 표시해 둔 문항', count(w.starred), w.starred === 0)}
+      ${mockRow}
     </div>
   </div></div>`;
 }
@@ -42,6 +48,7 @@ export function init() {
     if (!b || b.getAttribute('aria-disabled') === 'true') return;
     const opts = { mode: b.dataset.mode };
     if (b.dataset.topic) opts.topic = b.dataset.topic;
+    if (b.dataset.mock) opts.mockId = b.dataset.mock;
     nav.startSession(opts);
   });
 }

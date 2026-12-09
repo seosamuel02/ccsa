@@ -3,10 +3,10 @@
 
 import { studyDayNum, dayStr } from './days.js';
 import { matchesQuery, conditionWords } from './questions.js';
-import { mergeSettings, exportObject, parseImport, importFailure, SESSION_SIZES } from './state.js';
+import { mergeSettings, exportObject, parseImport, importFailure, freshState, SESSION_SIZES } from './state.js';
 import {
   examDayOf, phaseOf, guideOf, scanDay, quotaFor, dayStatus, estimateMinutes, WARMUP_MAX,
-  assembleToday, assembleMode, finalList, warmupList, remainingToday, modeList, notReviewedSinceMock,
+  assembleToday, assembleMode, finalListToday, warmupList, remainingToday, modeList, mockReviewPending,
 } from './plan.js';
 import { newSessionData, openSession, endSessionData, withRemaining } from './session.js';
 import { startMockData, openMock, mockPlan, resultView, VARIANTS } from './mock.js';
@@ -39,6 +39,9 @@ export function createEngine(options) {
     const res = parseImport(src, date.getTime(), studyDayNum(date));
     if (!res.ok) return res;
     if (opts && opts.dryRun) return { ok: true, summary: res.summary };
+    // seq는 앞으로만 간다(백업의 값으로 되돌리지 않는다). 되돌리면 저장한 판 표시(seq:writer)가 가져오기 전과 같아질 수 있어
+    // 다른 탭이 바뀐 것을 알아채지 못한다([진도 지우기]와 같은 방식, 검수 N-1).
+    res.state.seq = Math.max(res.state.seq, core.state.seq);
     core.state = res.state;
     core.day = core.state.clock.day;
     core.reconcileRevs();
@@ -54,7 +57,7 @@ export function createEngine(options) {
       const day = core.day;
       const exam = examDayOf(st);
       const { scan, quota, due, done, main, sizes, goalMet } = dayStatus(core);
-      const fin = finalList(core);
+      const fin = finalListToday(core);
       const warm = warmupList(core);
       const dDay = exam - day;
       // 실전 단계(D-3 · D-2)에 치를 모의고사와, 오늘 이미 치렀는지
@@ -253,6 +256,7 @@ export function createEngine(options) {
           toRev: c.toRev,
         })),
         clockBack: core.clockBack,
+        externalChange: core.checkOutside(), // 다른 탭이 기록을 바꿨음 → 새로 고쳐야 한다(checkExternalChange와 같은 값)
         badQuestions: core.problems.map((p) => ({ ...p })),
       };
     },
@@ -265,6 +269,25 @@ export function createEngine(options) {
     resyncClock: () => core.resync(),
 
     saveStatus: () => ({ ...core.saveState }),
+
+    // 이 엔진이 기록을 읽은(또는 마지막으로 쓴) 뒤에 다른 탭이 저장소의 기록을 바꿨는가.
+    // 화면은 앱으로 돌아올 때(보이기 이벤트)와 storage 이벤트 때 불러, true면 새로 고친다.
+    // true가 된 뒤로는 이 엔진은 저장하지 않는다(다른 탭의 기록이 정본).
+    checkExternalChange: () => core.checkOutside(),
+
+    // 진도만 지운다(설정은 남김). 화면의 [진도 지우기]용.
+    resetProgress({ keepSettings = true } = {}) {
+      if (core.checkOutside()) return { ok: false, reason: 'stale' };
+      const old = core.state;
+      const fresh = freshState(old.clock.ts, core.day);
+      fresh.seq = old.seq;
+      fresh.clock = { ...old.clock };
+      if (keepSettings) fresh.settings = structuredClone(old.settings);
+      core.state = fresh;
+      core.tick();
+      // 저장이 안 됐으면 메모리에서만 지워진 것이라, 새로 고치면 옛 진도가 다시 보인다.
+      return core.save() ? { ok: true } : { ok: false, reason: core.saveState.code || 'unknown' };
+    },
 
     mockPlan(variant) {
       core.tick();
@@ -297,7 +320,7 @@ export function createEngine(options) {
       const m = id ? core.state.mocks.find((x) => x.id === id) : core.state.mocks.at(-1);
       if (!m) return null;
       const keys = modeList(core, 'mockWrong', { mockId: m.id });
-      const remaining = keys.filter((k) => notReviewedSinceMock(core.state.items[k])).length;
+      const remaining = keys.filter(mockReviewPending(core.state, m)).length;
       return { mockId: m.id, variant: m.variant, total: keys.length, remaining };
     },
 

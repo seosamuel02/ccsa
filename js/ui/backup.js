@@ -16,6 +16,15 @@ async function exportText() {
   return e.exportState();
 }
 
+// 가져오지 못한 까닭. 엔진이 주는 글 대신 error로 골라 화면의 말투에 맞춘다.
+const IMPORT_TEXT = {
+  empty: '붙여 넣은 내용이 비어 있어요.',
+  'not-json': '기록 글이 중간에 잘렸거나 바뀌었어요. 전체를 다시 복사해 붙여 넣어 주세요.',
+  'not-ccsa': '이 앱에서 내보낸 기록이 아니에요.',
+  'bad-version': '더 새 버전의 앱에서 내보낸 기록이에요. 앱을 먼저 새 버전으로 바꿔 주세요.',
+  'bad-shape': '기록의 모양이 맞지 않아 가져올 수 없어요.',
+};
+
 const importer = (text, opts) =>
   typeof ctx.engine.importStateAsync === 'function'
     ? ctx.engine.importStateAsync(text, opts)
@@ -36,10 +45,8 @@ async function copyText(text, area) {
   }
 }
 
-export async function exportBackup() {
-  const text = await exportText();
-  const d = new Date();
-  const name = `ccsa-backup-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.txt`;
+// 글 한 덩어리를 들고 나가는 시트: 파일로 보내기(되는 환경에서만) · 복사 · 닫기. done은 실제로 보냈거나 복사했을 때 부른다.
+function shareSheet({ title, intro, label, text, name, shareTitle, sent, done }) {
   let file = null;
   try {
     file = new File([text], name, { type: 'text/plain' });
@@ -47,20 +54,16 @@ export async function exportBackup() {
     file = null;
   }
   const canShare = !!(file && navigator.canShare && navigator.canShare({ files: [file] }));
-  const done = () => {
-    LS.set('ccsa.backupAt', Date.now());
-    nav.refresh();
-  };
   const actions = [];
   if (canShare) {
     actions.push({
       id: 'share', label: '파일로 보내기', kind: 'primary',
       run: async (close) => {
         try {
-          await navigator.share({ files: [file], title: 'CCSA 암기 백업' });
+          await navigator.share({ files: [file], title: shareTitle });
           done();
           close('share');
-          toast('백업 파일을 보냈어요.');
+          toast(sent);
         } catch (err) {
           if (!err || err.name !== 'AbortError') toast('보내지 못했어요. 복사를 써 주세요.');
         }
@@ -79,11 +82,61 @@ export async function exportBackup() {
   });
   actions.push({ id: 'close', label: '닫기' });
   return openSheet({
-    title: '백업 내보내기',
-    text: '지금까지의 기록을 글 한 덩어리로 만들었어요. 파일로 보내 두거나 복사해서 메모에 붙여 두세요. 다른 기기나 새로 깐 앱에서 가져오기로 되살릴 수 있어요.',
-    body: html`<label class="sr" for="bk-text">백업 글</label><textarea class="field" id="bk-text" readonly rows="4">${text}</textarea>
+    title,
+    text: intro,
+    body: html`<label class="sr" for="bk-text">${label}</label><textarea class="field" id="bk-text" readonly rows="4">${text}</textarea>
       <p style="font-size:14px">크기 ${Math.max(1, Math.round(text.length / 1024))}KB</p>`,
     actions,
+  });
+}
+
+const stamp = () => {
+  const d = new Date();
+  return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+};
+
+export async function exportBackup() {
+  const text = await exportText();
+  return shareSheet({
+    title: '백업 내보내기',
+    intro: '지금까지의 기록을 글 한 덩어리로 만들었어요. 파일로 보내 두거나 복사해서 메모에 붙여 두세요. 다른 기기나 새로 깐 앱에서 가져오기로 되살릴 수 있어요.',
+    label: '백업 글',
+    text,
+    name: `ccsa-backup-${stamp()}.txt`,
+    shareTitle: 'CCSA 암기 백업',
+    sent: '백업 파일을 보냈어요.',
+    done: () => {
+      LS.set('ccsa.backupAt', Date.now());
+      nav.refresh();
+    },
+  });
+}
+
+// 읽지 못한 기록: 저장된 기록이 깨졌거나 더 새 버전의 것이면 엔진이 새로 시작하면서 원래 글을 이 자리에 그대로 남긴다.
+// 앱이 되살리지는 못해도 사라지기 전에 들고 나갈 길은 있어야 한다.
+const UNREAD_KEY = 'ccsa.state.corrupt';
+function unreadText() {
+  try {
+    return localStorage.getItem(UNREAD_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+export const hasUnread = () => unreadText().length > 0;
+export const unreadKB = () => Math.max(1, Math.round(unreadText().length / 1024));
+
+export function exportUnread() {
+  const text = unreadText();
+  if (!text) return Promise.resolve(null);
+  return shareSheet({
+    title: '읽지 못한 기록 내보내기',
+    intro: '앱이 열지 못한 예전 기록을 그대로 꺼냈어요. 파일로 보내 두거나 복사해 두세요. 글이 온전하면 나중에 백업 가져오기로 되살릴 수 있어요.',
+    label: '읽지 못한 기록',
+    text,
+    name: `ccsa-unread-${stamp()}.txt`,
+    shareTitle: 'CCSA 암기 읽지 못한 기록',
+    sent: '파일을 보냈어요.',
+    done: () => {},
   });
 }
 
@@ -92,7 +145,7 @@ async function checkAndImport(close) {
   const err = $('#bk-err');
   const dry = await importer(text, { dryRun: true });
   if (!dry.ok) {
-    err.textContent = dry.message || '가져올 수 없는 글이에요.';
+    err.textContent = IMPORT_TEXT[dry.error] || '가져올 수 없는 글이에요.';
     return;
   }
   close('checked');
@@ -108,7 +161,7 @@ async function checkAndImport(close) {
   if (!ok) return;
   const res = await importer(text);
   if (!res.ok) {
-    toast(res.message || '가져오지 못했어요.');
+    toast(IMPORT_TEXT[res.error] || '가져오지 못했어요.');
     return;
   }
   LS.del('ccsa.sesslog');

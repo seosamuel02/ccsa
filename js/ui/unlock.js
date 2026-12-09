@@ -11,12 +11,16 @@ function showBusy(text) {
   foot().innerHTML = '';
 }
 
-const open = (passphrase) =>
-  openData({ url: 'data.enc', passphrase }).catch(() => ({
-    ok: false,
-    reason: 'bad-format',
-    message: '문제 데이터를 여는 중에 문제가 생겼습니다. 다시 시도해 주세요.',
-  }));
+// 데이터를 열다가 던져진 경우는 까닭을 모른다 → 'unknown'
+const open = (passphrase) => openData({ url: 'data.enc', passphrase }).catch(() => ({ ok: false, reason: 'unknown' }));
+
+// 못 연 까닭. 엔진이 주는 글 대신 reason으로 골라 화면의 말투에 맞춘다.
+const OPEN_TEXT = {
+  network: '문제 데이터를 받지 못했어요. 연결을 확인하고 다시 열어 주세요.',
+  'bad-format': '문제 데이터 파일을 읽을 수 없어요. 앱을 새로 고쳐 다시 받아 주세요.',
+  unsupported: '이 브라우저에서는 문제 데이터를 풀 수 없어요. iOS와 사파리를 최신 버전으로 올려 주세요.',
+};
+const openText = (res) => OPEN_TEXT[res.reason] || '문제 데이터를 여는 중에 문제가 생겼어요. 다시 시도해 주세요.';
 
 function askPassphrase(errorText, prev) {
   return new Promise((resolve) => {
@@ -71,7 +75,8 @@ function settleAddress(typed) {
       if (inHash) history.replaceState(null, '', location.pathname + location.search);
       return;
     }
-    const pass = normalizePassphrase(typed || inHash || savedPass());
+    // 방금 연 암호(주소나 입력)가 없으면 저장된 암호로 연 것이다. 그때는 주소의 #k=가 틀려 있을 수 있으니 저장된 것을 믿는다.
+    const pass = normalizePassphrase(typed || savedPass() || inHash);
     if (pass && normalizePassphrase(inHash || '') !== pass) history.replaceState(null, '', `#k=${encodeURIComponent(pass)}`);
   } catch {
     // 주소를 못 바꿔도 암호 입력 화면으로 풀 수 있다.
@@ -109,11 +114,11 @@ export async function unlock() {
       res = await open(prev);
       if (res.ok) typed = prev;
     } else if (res.reason === 'unsupported') {
-      body().innerHTML = html`<p class="boot-text" role="alert">${res.message}</p>`;
+      body().innerHTML = html`<p class="boot-text" role="alert">${openText(res)}</p>`;
       foot().innerHTML = '';
       await new Promise(() => {}); // 이 브라우저에서는 더 할 수 있는 것이 없다
     } else {
-      await askRetry(res.message);
+      await askRetry(openText(res));
       showBusy('여는 중');
       res = await open(typed || hashPass || undefined);
     }

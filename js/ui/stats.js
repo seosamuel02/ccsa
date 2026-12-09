@@ -1,6 +1,7 @@
 // 진행: learn_spec 8장의 숫자만 보여 준다. 누적 정답률 · 연속 기록 · 예상 합격 확률은 두지 않는다(8.2).
 import { $, html, icon, pct, fmtMD, fmtSec, dayParts } from './dom.js';
 import { ctx, nav } from './ctx.js';
+import { mockName, spanText, scopeNote } from './mockresult.js';
 
 const w = (n, total) => `--w:${total ? (n / total) * 100 : 0}%`;
 
@@ -17,17 +18,29 @@ function statusCard(c) {
   </section>`;
 }
 
+// 새 문항을 언제까지 얼마나 넣는지. '하루 n개'는 오늘 할당(쉬는 날에는 0)이 아니라 마감까지 넣는 날에 고르게 나눈 값으로 쓴다.
+function intakeText(it, examDay) {
+  if (it.remaining === 0) return '새 문항을 모두 한 번씩 봤어요.';
+  const end = fmtMD(it.endDay);
+  const today = it.restDay ? '오늘은 쉬는 날이라 새 문항을 넣지 않아요. ' : it.noNewToday ? '오늘은 새 문항을 넣지 않아요. ' : '';
+  // 마감이 지났거나 마감까지 남은 날이 모두 쉬는 날. 끝나는 날은 시험 전일 때만 말한다(시험 날로 나오면 뜻이 없다).
+  if (it.avgPerDay == null) {
+    const when = it.projectedDay && it.projectedDay < examDay ? ` 지금 속도면 ${fmtMD(it.projectedDay)}에 끝나요.` : '';
+    return `${today}마감(${end})까지 새 문항을 넣을 날이 남아 있지 않아요.${when}`;
+  }
+  if (it.projectedDay && !it.onTrack) return `${today}지금 속도면 ${fmtMD(it.projectedDay)}에 끝나요. 마감 ${end}보다 늦어요.`;
+  const cap = ctx.engine.settings.get().newCapPerDay;
+  if (it.avgPerDay > cap) return `${today}마감(${end})에 맞추려면 하루 ${it.avgPerDay}개씩 넣어야 하는데, 하루 상한 ${cap}개를 넘어요.`;
+  const days = it.daysLeft === 1 && !it.restDay ? '오늘' : `남은 ${it.daysLeft}일 동안 하루`;
+  return `${today}${days} ${it.avgPerDay}개씩이면 마감 ${end}까지 끝나요.`;
+}
+
 function intakeCard(p) {
   const it = p.intake;
-  let desc;
-  if (it.remaining === 0) desc = '새 문항을 모두 한 번씩 봤어요.';
-  else if (!it.projectedDay) desc = `마감은 ${fmtMD(it.endDay)}이에요. 지금 속도로는 끝나는 날을 알 수 없어요.`;
-  else if (it.onTrack) desc = `하루 ${it.perDay}개씩이면 ${fmtMD(it.projectedDay)}에 끝나요. 마감은 ${fmtMD(it.endDay)}.`;
-  else desc = `지금 속도면 ${fmtMD(it.projectedDay)}에 끝나요. 마감 ${fmtMD(it.endDay)}보다 늦어요.`;
   return html`<section class="card" aria-labelledby="h-in">
     <h2 id="h-in">새 문항 투입</h2>
     <p class="big" style="margin-top:8px">${it.remaining}<small>개 남음</small></p>
-    <p class="desc">${desc}</p>
+    <p class="desc">${intakeText(it, p.examDay)}</p>
   </section>`;
 }
 
@@ -46,10 +59,10 @@ function mockCard(p) {
   if (!p.mocks.length) return '';
   return html`<section class="card" aria-labelledby="h-mk">
     <h2 id="h-mk">모의고사</h2>
-    <ul class="kv" style="margin-top:6px">${p.mocks.map(
-      (m) => html`<li>${m.variant === 'mini' ? '미니' : `모의고사 ${m.variant}`} · ${fmtMD(m.day)}<b>${m.pct}%<small> · ${m.correct} / ${m.total} · ${fmtSec(m.durationMs)}</small></b></li>`,
-    )}</ul>
-    <p class="desc">합격선 ${p.passPct}% · 목표 ${p.targetPct}% 이상. ${p.mockNote}</p>
+    <div class="rows">${p.mocks.map((m) => html`<button class="row" type="button" data-mock="${m.id}">
+      <span class="row-main"><b>${mockName(m.variant)}</b><span>${fmtMD(m.day)} · ${m.correct} / ${m.total} · ${spanText(m.durationMs)}</span></span>
+      <span class="row-val"><b class="num">${m.pct}%</b>${icon('chev', 'chev')}</span></button>`)}</div>
+    <p class="desc">합격선 ${p.passPct}% · 목표 ${p.targetPct}% 이상. ${scopeNote()}</p>
   </section>`;
 }
 
@@ -133,6 +146,11 @@ export function init() {
     const t = e.target.closest('[data-topic]');
     if (t) {
       nav.startSession({ mode: 'topic', topic: t.dataset.topic });
+      return;
+    }
+    const m = e.target.closest('[data-mock]');
+    if (m) {
+      nav.openMock({ result: m.dataset.mock });
       return;
     }
     const o = e.target.closest('[data-open]');

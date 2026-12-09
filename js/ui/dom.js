@@ -43,6 +43,7 @@ const PATHS = {
   info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6v.1"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',
   left: '<path d="M15 6l-6 6 6 6"/>',
+  flag: '<path d="M6.5 20.5v-16M6.5 5h10.8l-2.3 3.9 2.3 3.9H6.5"/>',
 };
 export const icon = (name, cls = '') =>
   raw(`<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true">${PATHS[name] || ''}</svg>`);

@@ -13,6 +13,14 @@ export const ctx = {
 // shell.js가 채운다. 화면 모듈끼리 서로 import하지 않고 이것으로 오간다.
 export const nav = {};
 
+// 저장이 안 될 때 보여 줄 글. 엔진이 주는 글 대신 code로 골라 화면의 말투에 맞춘다.
+const SAVE_TEXT = {
+  quota: '저장 공간이 가득 차서 기록을 저장하지 못하고 있어요. 설정에서 기록을 내보내 두세요.',
+  unavailable: '이 브라우저 설정에서는 기록을 저장할 수 없어요.',
+  stale: '다른 탭에서 기록이 바뀌었어요. 이 탭을 새로 고쳐 주세요.',
+};
+export const saveText = (status) => SAVE_TEXT[status && status.code] || '기록을 저장하지 못했어요.';
+
 // 던지지 않는 localStorage(JSON). 진도는 엔진이 저장하고, 여기는 화면이 기기에만 두는 작은 값들이다.
 export const LS = {
   get(key) {

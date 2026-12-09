@@ -22,13 +22,21 @@ const int = (v, lo, hi, dflt) => (Number.isInteger(v) && v >= lo && v <= hi ? v 
 const dayOrNull = (v) => (Number.isInteger(v) && v > 0 && v < 100000 ? v : null);
 const count = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
 
+// 저장된 기록의 '판' 표시(seq와 쓴 쪽). 저장소 어댑터의 stamp()도 같은 글을 만든다(store.js).
+// writer가 없는 옛 기록은 '43:'처럼 뒤가 비어 있다.
+export function stampOfState(st) {
+  if (!isObj(st)) return null;
+  return `${Number.isInteger(st.seq) ? st.seq : 0}:${typeof st.writer === 'string' ? st.writer : ''}`;
+}
+
 export function freshState(ts, day) {
   return {
     app: APP_ID,
     v: STATE_VERSION,
     createdAt: ts,
     savedAt: ts,
-    seq: 0,
+    seq: 0, // 저장할 때마다 1씩 오른다
+    writer: null, // 마지막으로 저장한 엔진(탭)의 표시. seq와 함께 '다른 탭이 썼는지'를 가리는 데 쓴다
     clock: { day, ts },
     startDay: null,
     settings: structuredClone(DEFAULT_SETTINGS),
@@ -101,6 +109,7 @@ function cleanSession(raw) {
   if (cur != null) {
     if (!isObj(cur) || typeof cur.key !== 'string' || typeof cur.kind !== 'string' || typeof cur.order !== 'string') return null;
     if (cur.answered != null && (!isObj(cur.answered) || !isObj(cur.answered.before))) return null;
+    if (cur.day != null && !Number.isInteger(cur.day)) return null;
   }
   return raw;
 }
@@ -118,6 +127,38 @@ function cleanMock(raw) {
 
 const numbers = (arr, max) => (Array.isArray(arr) ? arr.filter(Number.isFinite).slice(-max) : []);
 
+// 세션 요약은 숫자와 문항 번호만 저장한다(풀린 문항 글은 메모리에만 둔다).
+// 옛 판이 남긴 요약에는 틀린 문항의 영어 문제 글이 들어 있으므로 읽을 때 걸러 낸다.
+function cleanSummary(raw) {
+  if (!isObj(raw)) return { summary: null, stripped: false };
+  const pair = (v) => ({ correct: count(v && v.correct), total: count(v && v.total) });
+  const text = (v) => (typeof v === 'string' ? v.slice(0, 24) : null);
+  let stripped = false;
+  const wrong = [];
+  for (const w of Array.isArray(raw.wrong) ? raw.wrong : []) {
+    if (!isObj(w) || (typeof w.qid !== 'number' && typeof w.qid !== 'string')) continue;
+    if (Object.keys(w).some((k) => k !== 'qid' && k !== 'kind')) stripped = true;
+    wrong.push({ qid: w.qid, kind: text(w.kind) });
+  }
+  return {
+    stripped,
+    summary: {
+      mode: text(raw.mode),
+      startedAt: Number.isFinite(raw.startedAt) ? raw.startedAt : null,
+      endedAt: Number.isFinite(raw.endedAt) ? raw.endedAt : null,
+      ended: raw.ended === true,
+      endedBy: text(raw.endedBy),
+      reviewFirst: pair(raw.reviewFirst),
+      newCount: count(raw.newCount),
+      newClean: count(raw.newClean),
+      relearned: count(raw.relearned),
+      carried: count(raw.carried),
+      practice: pair(raw.practice),
+      wrong,
+    },
+  };
+}
+
 // 저장소나 가져오기에서 온 객체를 믿을 수 있는 상태로 바꾼다. 못 쓰겠으면 ok:false.
 export function sanitizeState(raw, ts, day) {
   if (!isObj(raw) || !isObj(raw.items)) return { ok: false, error: 'bad-shape' };
@@ -128,6 +169,7 @@ export function sanitizeState(raw, ts, day) {
   const st = freshState(ts, day);
   st.createdAt = Number.isFinite(raw.createdAt) ? raw.createdAt : ts;
   st.seq = count(raw.seq);
+  st.writer = typeof raw.writer === 'string' ? raw.writer.slice(0, 40) : null;
   if (isObj(raw.clock)) {
     st.clock.day = dayOrNull(raw.clock.day) ?? day;
     st.clock.ts = Number.isFinite(raw.clock.ts) ? raw.clock.ts : ts;
@@ -141,24 +183,28 @@ export function sanitizeState(raw, ts, day) {
     for (const [k, v] of Object.entries(raw.daily)) {
       if (dayOrNull(+k) == null || !isObj(v)) continue;
       st.daily[k] = { goalMet: v.goalMet === true, bonusNew: count(v.bonusNew) };
+      // 최종 점검 날에 잡아 둔 그날의 목록(plan.js finalListToday)
+      if (Array.isArray(v.final)) st.daily[k].final = v.final.filter((x) => typeof x === 'string');
     }
   }
   if (isObj(raw.timing)) {
     for (const k of Object.keys(st.timing)) st.timing[k] = numbers(raw.timing[k], 50);
   }
   st.session = cleanSession(raw.session);
-  st.lastSummary = isObj(raw.lastSummary) ? raw.lastSummary : null;
+  const last = cleanSummary(raw.lastSummary);
+  st.lastSummary = last.summary;
   st.mock = cleanMock(raw.mock);
   st.mocks = Array.isArray(raw.mocks)
     ? raw.mocks.filter((m) => isObj(m) && typeof m.id === 'string' && Array.isArray(m.items))
     : [];
   st.revChanges = Array.isArray(raw.revChanges) ? raw.revChanges.filter(isObj) : [];
-  return { ok: true, state: st };
+  // cleaned = 읽으면서 지운 것이 있다(문항 글). 곧바로 다시 저장해 저장소에서도 없앤다.
+  return { ok: true, state: st, cleaned: last.stripped };
 }
 
 export function exportObject(state, ts, questionCount) {
   // 풀던 세션 · 모의고사는 다른 기기에서 이어 갈 수 없으니 싣지 않는다('오늘 다시' 표시는 문항에 남아 있다).
-  const copy = structuredClone({ ...state, session: null, mock: null, lastSummary: null });
+  const copy = structuredClone({ ...state, writer: null, session: null, mock: null, lastSummary: null });
   return {
     app: APP_ID,
     kind: 'export',

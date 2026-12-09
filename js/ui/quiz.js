@@ -8,13 +8,14 @@ import { openSheet, toast } from './sheet.js';
 const NEXT_LOCK = 900; // 채점 뒤 이만큼은 '다음 문제'가 눌리지 않는다(두 번 눌러 해설을 건너뛰는 일 방지)
 const ARRIVE_LOCK = 420; // 새 문항이 들어온 직후에는 보기 누름을 받지 않는다(바로 채점에서 잘못 눌림 방지)
 const LOG_KEY = 'ccsa.sesslog';
+const CELLS = new Set(['ok', 'no', 'mid', 'done']); // 진행 칸에 넣는 값. 저장소에서 읽은 것은 이 안에 있을 때만 쓴다
 
 const S = {
   session: null, card: null, fb: null, picked: null, mode: 'instant',
   gate: false, // 틀린 뒤 초록 정답 보기를 아직 안 눌렀다
   recall: false, // 먼저 떠올리기: 보기를 아직 안 열었다
   main: true, level: null, cellAt: null, doneAt: 0,
-  gradedAt: 0, shownAt: 0, awayMs: 0, awayAt: 0, acceptAt: 0, timer: 0,
+  gradedAt: 0, shownAt: 0, awayMs: 0, awayAt: 0, acceptAt: 0, timer: 0, lockTimer: 0,
   log: { id: 0, cells: [], asked: [], known: false },
 };
 
@@ -33,7 +34,12 @@ function loadLog() {
   const id = S.session.summary().startedAt;
   const saved = LS.get(LOG_KEY);
   if (saved && saved.id === id && Array.isArray(saved.cells) && Array.isArray(saved.asked)) {
-    S.log = saved;
+    S.log = {
+      id,
+      cells: saved.cells.map((c) => (CELLS.has(c) ? c : null)),
+      asked: saved.asked.filter((q) => typeof q === 'string' || typeof q === 'number').map(String),
+      known: saved.known === true,
+    };
     return;
   }
   const card = S.session.current();
@@ -64,7 +70,8 @@ function drawHead() {
   el.className = `q-progress${p.total > 60 ? ' many' : ''}`;
   let cells = '';
   for (let i = 0; i < p.total; i++) {
-    cells += `<i class="${i < p.done ? S.log.cells[i] || 'done' : i === p.done && S.main && !S.card.answered ? 'now' : ''}"></i>`;
+    const past = CELLS.has(S.log.cells[i]) ? S.log.cells[i] : 'done';
+    cells += `<i class="${i < p.done ? past : i === p.done && S.main && !S.card.answered ? 'now' : ''}"></i>`;
   }
   el.innerHTML = cells;
 }
@@ -81,21 +88,34 @@ function drawPeek(used) {
 }
 
 function drawCta() {
+  clearTimeout(S.lockTimer);
+  if (!S.card) return;
   const cta = $('#q-cta');
   let label;
   let on = true;
+  let wait = false;
   if (!S.fb) {
     if (S.recall) label = '보기 열기';
     else if (S.mode === 'instant') [label, on] = ['보기를 누르면 바로 채점해요', false];
     else if (!S.picked) [label, on] = ['보기를 고르세요', false];
     else label = '확인';
+    // 바로 채점에서는 채점 전의 버튼이 안내 글일 뿐이다. 낮은 화면에서는 이 표시를 보고 그 자리를 접는다(styles.css).
+    $('#q-bar').classList.toggle('no-cta', S.mode === 'instant' && !S.recall);
   } else if (S.gate) [label, on] = ['초록색 정답을 누르면 넘어가요', false];
   else {
     const p = S.session.progress();
-    label = p.done >= p.total && p.reaskLeft === 0 ? '끝내기' : '다음 문제';
+    label = !p || (p.done >= p.total && p.reaskLeft === 0) ? '끝내기' : '다음 문제';
+    // 채점 직후에는 눌러도 넘어가지 않는다(NEXT_LOCK). 그동안은 잠긴 모습으로 두고, 풀리는 때에 다시 그린다.
+    const left = NEXT_LOCK - (performance.now() - S.gradedAt);
+    if (left > 0) {
+      on = false;
+      wait = true;
+      S.lockTimer = setTimeout(drawCta, left + 20);
+    }
   }
   cta.textContent = label;
   cta.setAttribute('aria-disabled', String(!on));
+  cta.classList.toggle('is-wait', wait);
   if (on) haptic(cta);
 }
 
@@ -172,7 +192,11 @@ function reveal(level, animate) {
   const opened = flipReveal({
     pieces: [$('.q-top-text', body), ...$$('.opt', body)],
     scroller: sc,
-    mutate: () => body.classList.add(LEVEL_CLASS[level]),
+    mutate: () => {
+      body.classList.add(LEVEL_CLASS[level]);
+      // 낮은 화면에서 접어 둔 버튼 자리를 해설과 같이 연다. 채점 순간에는 보기가 제자리에 있어야 한다.
+      if (level !== 'ko') $('#q-bar').classList.remove('no-cta');
+    },
     target: () => scrollTarget(body, sc, level),
     animate,
   });
@@ -373,12 +397,14 @@ async function onClose() {
   });
   if (r !== 'quit') return;
   clearTimeout(S.timer);
+  clearTimeout(S.lockTimer);
   remember(null);
   nav.closeCover();
 }
 
 function finish({ fresh = false } = {}) {
   clearTimeout(S.timer);
+  clearTimeout(S.lockTimer);
   const summary = S.session.summary();
   LS.del(LOG_KEY);
   remember(null);

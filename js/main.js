@@ -6,6 +6,7 @@ import { $, html } from './ui/dom.js';
 import { unlock, a2hsGuide } from './ui/unlock.js';
 import { initSW } from './ui/sw-client.js';
 import { startShell, announceUpdate, announceSave } from './ui/shell.js';
+import { watchOtherTabs, reloadAfterRefusal } from './ui/sync.js';
 import { toast } from './ui/sheet.js';
 
 // iOS에서 :active가 손을 대자마자 먹게 한다.
@@ -37,16 +38,18 @@ async function boot() {
   const data = await unlock();
   ctx.store = createLocalStore();
   try {
-    ctx.engine = createEngine({ questions: data, store: ctx.store, onSaveStatus: announceSave });
+    ctx.engine = createEngine({ questions: data, store: ctx.store, onSaveStatus: announceSave, onExternalChange: reloadAfterRefusal });
   } catch (e) {
     fatal(
       e && e.code === 'bad-questions'
-        ? '문제 데이터가 비어 있거나 형식이 맞지 않습니다. 새 버전이 있는지 확인해 주세요.'
-        : '앱을 시작하지 못했습니다. 다시 열어 주세요.',
+        ? '문제 데이터가 비어 있거나 형식이 맞지 않아요. 새 버전이 있는지 확인해 주세요.'
+        : '앱을 시작하지 못했어요. 다시 열어 주세요.',
     );
     return;
   }
-  // '진도 지우기' 뒤 첫 실행이면 지우기 전의 설정(시험 일시 · 글자 크기 등)을 되살린다.
+  // 같은 주소를 다른 탭으로도 열어 두고 거기서 풀면 이 탭의 기록은 낡는다. 알아채는 대로 새로 고친다.
+  watchOtherTabs();
+  // 옛 판의 '진도 지우기'는 지우기 전 설정을 따로 두고 새로 고쳤다. 그 보관분이 남아 있으면 되살린다(지금은 엔진이 설정을 남긴 채 지운다).
   const keep = LS.get('ccsa.keep');
   if (keep) {
     ctx.engine.settings.set(keep);
@@ -60,4 +63,4 @@ async function boot() {
   startShell();
 }
 
-boot().catch(() => fatal('앱을 시작하지 못했습니다. 다시 열어 주세요.'));
+boot().catch(() => fatal('앱을 시작하지 못했어요. 다시 열어 주세요.'));

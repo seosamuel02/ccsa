@@ -42,17 +42,18 @@ export function coverAnim(front, back, open) {
 }
 
 // 옆으로 넘기기: 옛 판은 왼쪽으로 흐려지며 빠지고 새 판은 오른쪽에서 들어온다. afterOld에서 옛 판을 치운다.
-export function slideAnim(oldEl, newEl, afterOld) {
+// dir = -1이면 반대로(모의고사의 [이전]).
+export function slideAnim(oldEl, newEl, afterOld, dir = 1) {
   if (reduced()) {
     if (afterOld) afterOld();
     return Promise.resolve();
   }
   const out = anim(
     oldEl,
-    [{ transform: 'translateX(0)', opacity: 1 }, { transform: 'translateX(-28%)', opacity: 0 }],
+    [{ transform: 'translateX(0)', opacity: 1 }, { transform: `translateX(${-28 * dir}%)`, opacity: 0 }],
     { duration: 240, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' },
   );
-  const into = anim(newEl, [{ transform: 'translateX(100%)' }, { transform: 'translateX(0)' }], spring('smooth'));
+  const into = anim(newEl, [{ transform: `translateX(${100 * dir}%)` }, { transform: 'translateX(0)' }], spring('smooth'));
   const gone = whenDone(out).then(() => {
     if (afterOld) afterOld();
     if (out) out.cancel(); // forwards로 남겨 둔 투명 상태를 푼다(같은 요소를 다시 쓸 때 안 보이면 안 된다)
@@ -130,8 +131,9 @@ document.addEventListener(
 );
 
 // ── 탭 판정: 누른 자리에서 손가락이 움직였거나 그사이 스크롤이 있었으면 탭으로 치지 않는다 ──
-// 바로 채점에서는 잘못 눌린 것이 곧 오답 기록이 되므로 브라우저 기준보다 조금 엄하게 본다.
-const SLOP = 8;
+// 바로 채점에서는 잘못 눌린 것이 곧 오답 기록이 되므로 브라우저 기준(15px 안팎)보다 조금 엄하게 본다.
+// 8px일 때는 흔들리는 자리에서 누른 정상 누름까지 버려져 12px로 넓혔다. 스크롤이 일어난 누름은 거리와 상관없이 버린다.
+const SLOP = 12;
 let press = null;
 let lastScrollAt = -1e9;
 document.addEventListener(

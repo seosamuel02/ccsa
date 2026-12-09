@@ -290,6 +290,22 @@ export function finalList(core) {
     });
 }
 
+// 최종 점검 날(D-1)에 쓰는 목록. 그날 처음 만든 목록을 잡아 둔다.
+// 풀다가 숙달된 문항이 목록에서 빠지면 홈의 '전체' 수가 풀수록 줄어들기 때문이다(0 / 61 → 42 / 42).
+// 오늘 새로 조건에 든 문항(숙달이던 것을 틀린 경우)은 뒤에 더한다. 다른 날에는 그때그때의 목록을 준다.
+export function finalListToday(core) {
+  const { state, day } = core;
+  const live = finalList(core);
+  if (examDayOf(state) - day !== 1) return live;
+  const entry = (state.daily[day] ||= { goalMet: false, bonusNew: 0 });
+  if (!Array.isArray(entry.final)) entry.final = live.slice();
+  else {
+    const have = new Set(entry.final);
+    for (const k of live) if (!have.has(k)) entry.final.push(k);
+  }
+  return entry.final.filter((k) => core.studyKeys.has(k));
+}
+
 function wrongInBothMocks(state) {
   const last = (variant) => state.mocks.filter((m) => m.variant === variant).at(-1);
   const a = last('A');
@@ -315,10 +331,17 @@ export function warmupList(core) {
     .slice(0, WARMUP_MAX);
 }
 
-// 마지막 시도가 모의고사면 오답 복습을 아직 안 한 문항이다.
-export function notReviewedSinceMock(it) {
-  const last = it && it.attempts.at(-1);
-  return !!last && last[3] === 'mock';
+// 모의고사 mock의 오답 복습을 아직 안 한 문항인지 가리는 함수를 준다(문항 key를 받는다).
+//   답한 문항: 마지막 시도가 모의고사면 아직이다(채점할 때 모의고사 시도가 적힌다).
+//   안 답한 문항: 일정에 반영하지 않아 모의고사 시도가 적히지 않는다. 그 모의고사가 끝난 뒤로 푼 적이 없으면 아직이다.
+export function mockReviewPending(state, mock) {
+  const skipped = new Set((mock.items || []).filter((i) => i && i.sel == null).map((i) => i.key));
+  return (key) => {
+    const it = state.items[key];
+    const last = it && it.attempts.at(-1);
+    if (skipped.has(key)) return !last || last[3] === 'mock' || last[0] < mock.endedAt;
+    return !!last && last[3] === 'mock';
+  };
 }
 
 export function remainingToday(core, keys) {
@@ -348,7 +371,7 @@ export function modeList(core, mode, opts = {}) {
     case 'starred':
       return keysOf((q) => seen(q) && items[q.key].starred).sort(freshFirst);
     case 'final':
-      return remainingToday(core, finalList(core));
+      return remainingToday(core, finalListToday(core));
     case 'warmup':
       return remainingToday(core, warmupList(core));
     case 'quick':
@@ -361,7 +384,8 @@ export function modeList(core, mode, opts = {}) {
       if (!mock) return [];
       const keys = [...new Set([...(mock.wrong || []), ...(mock.marked || [])])].filter((k) => core.studyKeys.has(k));
       // 모의고사 뒤로 아직 다시 풀지 않은 문항을 앞에 둔다(40개씩 나눠 풀어도 겹치지 않게).
-      const reviewed = (k) => (notReviewedSinceMock(items[k]) ? 0 : 1);
+      const pending = mockReviewPending(state, mock);
+      const reviewed = (k) => (pending(k) ? 0 : 1);
       return keys.sort((a, b) => reviewed(a) - reviewed(b));
     }
     default:
@@ -383,7 +407,7 @@ export function dayStatus(core) {
   let main;
   let sizes;
   if (dDay === 1 || dDay === 0) {
-    const list = dDay === 1 ? finalList(core) : warmupList(core);
+    const list = dDay === 1 ? finalListToday(core) : warmupList(core);
     // 오늘 한 번 푼 문항은 끝난 것으로 치고, 그 가운데 '오늘 다시'가 남은 것만 더한다.
     const fresh = remainingToday(core, list).length;
     main = {

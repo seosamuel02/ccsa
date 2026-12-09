@@ -1,9 +1,11 @@
 // 앱 틀: 탭 막대, 덮는 화면 쌓기, 세션 시작 · 이어 하기, 시작할 때 알릴 것
 import { $, $$, html, icon } from './dom.js';
-import { ctx, nav } from './ctx.js';
+import { ctx, nav, saveText } from './ctx.js';
 import { anim, coverAnim, slideAnim, lockInput, reduced, whenDone } from './motion.js';
-import { openSheet, toast } from './sheet.js';
+import { openSheet, toast, dismissToast } from './sheet.js';
 import { applyUpdate } from './sw-client.js';
+import { hasUnread, exportUnread } from './backup.js';
+import { takeSyncNote } from './sync.js';
 import { guideSteps, GUIDE_WHY, GUIDE_FIRST } from './unlock.js';
 import * as home from './home.js';
 import * as weak from './weak.js';
@@ -80,6 +82,8 @@ async function openCover(el, { instant = false } = {}) {
   stack.push(el);
   const g = ++gen;
   el.hidden = false;
+  // '새 버전' 알림은 탭 화면에서만 띄운다. 띄워 둔 채 세션을 열면 내내 진행 숫자를 가리므로 내리고, 돌아오면 closeCover가 다시 띄운다.
+  dismissToast('update');
   lockInput(320);
   if (!instant) await coverAnim(el, back, true);
   settle(g);
@@ -116,6 +120,7 @@ async function swapCover(el) {
 }
 
 function startSession(opts, { swap = false } = {}) {
+  if (mock.blocked()) return false;
   const session = ctx.engine.startSession(opts);
   if (!session) {
     toast('지금 낼 문항이 없어요.');
@@ -127,6 +132,7 @@ function startSession(opts, { swap = false } = {}) {
 }
 
 function resumeSession({ instant = false } = {}) {
+  if (mock.blocked()) return false;
   const session = ctx.engine.resumeSession();
   if (!session) {
     toast('이어서 할 세션이 없어요. 날짜가 바뀌면 세션은 닫혀요.');
@@ -153,7 +159,9 @@ export function announceUpdate() {
 }
 
 export function announceSave(status) {
-  if (!status.ok) toast(status.message || '기록을 저장하지 못했습니다.', { id: 'save', ms: 6000 });
+  // 다른 탭이 기록을 바꿔 저장이 거절된 경우는 곧바로 새로 고친다(sync.js). 알림은 새로 고친 뒤에 띄운다.
+  if (status.code === 'stale') return;
+  if (!status.ok) toast(saveText(status), { id: 'save', ms: 6000 });
   else toast('기록이 다시 저장되고 있어요.', { id: 'save' });
   if (started) refresh();
 }
@@ -163,14 +171,16 @@ async function showNotices() {
   const n = e.notices();
   const ok = [{ id: 'ok', label: '확인', kind: 'primary' }];
   if (n.loadProblem) {
-    await openSheet({
+    // 읽지 못한 기록은 지우지 않고 남겨 둔다. 여기서 바로 꺼낼 수 있고, 나중에는 설정의 데이터에 줄이 남는다.
+    const r = await openSheet({
       title: '저장된 기록을 읽지 못했어요',
       text:
         n.loadProblem === 'newer-version'
           ? '더 새 버전의 앱이 남긴 기록이라 읽을 수 없어 새로 시작했어요. 앱을 새 버전으로 바꾼 뒤 백업을 가져와 주세요.'
           : '기록이 깨져 있어 새로 시작했어요. 백업해 둔 기록이 있으면 설정의 백업 가져오기로 되살릴 수 있어요.',
-      actions: ok,
+      actions: hasUnread() ? [...ok, { id: 'unread', label: '읽지 못한 기록 내보내기' }] : ok,
     });
+    if (r === 'unread') await exportUnread();
   }
   if (n.revChanges.length) {
     await openSheet({
@@ -204,9 +214,13 @@ export function startShell() {
     resumeSession,
     a2hsSheet,
     announceUpdate,
-    openDetail: detail.open,
+    // 모의고사를 제출하기 전에는 해설이 보이는 문항 상세를 열지 않는다(세션 시작도 같은 곳에서 막는다).
+    openDetail: (qid, list) => {
+      if (!mock.blocked()) detail.open(qid, list);
+    },
     showResult: result.show,
     openMock: mock.open,
+    dropMock: mock.drop,
     mockReady: mock.ready,
     depth: () => stack.length - 1,
   });
@@ -236,6 +250,8 @@ export function startShell() {
     boot.hidden = true;
   });
   showNotices();
+  const synced = takeSyncNote();
+  if (synced) toast(synced, { ms: 5000 });
   if (ctx.sw.waiting) announceUpdate();
 
   // 앱으로 돌아왔을 때 날짜가 바뀌었을 수 있다(학습일은 새벽 4시에 넘어간다).

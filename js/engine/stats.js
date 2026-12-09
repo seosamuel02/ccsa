@@ -140,6 +140,11 @@ export function buildProgress(core) {
   }
 
   const projected = projectIntake(core, scan, quota, firstDays);
+  // 마감까지 새 문항을 넣을 수 있는 날 수(오늘 포함, 쉬는 날 제외)와 그 날들에 고르게 나눈 하루 평균.
+  // 화면이 '하루 n개씩이면…'을 오늘 할당(쉬는 날에는 0) 대신 이 값으로 쓸 수 있게 준다.
+  let daysLeft = 0;
+  for (let d = day; d <= exam - 6; d++) if (!isRestDay(state, d)) daysLeft += 1;
+  const avgPerDay = scan.unseen.length === 0 ? 0 : daysLeft > 0 ? Math.ceil(scan.unseen.length / daysLeft) : null;
   let afterExam = 0;
   const leeches = [];
   for (const q of core.qs) {
@@ -161,6 +166,10 @@ export function buildProgress(core) {
       endDay: dayStr(exam - 6),
       projectedDay: dayStr(projected),
       onTrack: projected != null && projected <= exam - 6,
+      restDay: quota.restDay, // 오늘이 쉬는 날(오늘 할당 0)
+      noNewToday: quota.today === 0, // 오늘은 새 문항을 넣지 않는 날(쉬는 날 · D-2 이후 · 남은 새 문항 없음)
+      daysLeft, // 마감까지 새 문항을 넣는 날 수(오늘 포함, 쉬는 날 제외)
+      avgPerDay, // 남은 새 문항 ÷ daysLeft(올림). 마감이 지났으면 null
     },
     reviewAccuracy: acc,
     weakTopics: weakTopics(core),

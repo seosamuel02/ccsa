@@ -188,6 +188,7 @@ export function openMock(core, data) {
       const q = core.byKey.get(row.key);
       if (!q || !core.studyKeys.has(row.key)) continue;
       const correct = row.sel != null && row.sel === q.correctId;
+      // 안 답한 문항은 점수 · 오답 목록에서는 오답이지만 문항 진도(복습 일정)는 그대로 둔다(rules.js applyMockAttempt).
       applyMockAttempt(core.item(row.key), {
         mode,
         correct,

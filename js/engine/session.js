@@ -48,7 +48,8 @@ function pickNext(s) {
   return { key: r.key, main: false };
 }
 
-// 세션 데이터만으로 만드는 요약(끝난 뒤에도 값이 변하지 않는 부분).
+// 세션 데이터만으로 만드는 요약(끝난 뒤에도 값이 변하지 않는 부분). 이 모양 그대로 저장되므로
+// 문항 글은 넣지 않고 번호만 둔다. 화면에 줄 때 withRemaining이 메모리의 문항에서 글을 채운다.
 export function summarizeStatic(core, data) {
   const of = (kind) => data.results.filter((r) => r.kind === kind);
   const review = of('review');
@@ -60,7 +61,7 @@ export function summarizeStatic(core, data) {
     if (r.clean || seen.has(r.key)) continue;
     seen.add(r.key);
     const q = core.byKey.get(r.key);
-    if (q) wrong.push({ qid: q.id, stemEn: q.stemEn, kind: r.kind });
+    if (q) wrong.push({ qid: q.id, kind: r.kind });
   }
   return {
     mode: data.mode,
@@ -80,8 +81,14 @@ export function summarizeStatic(core, data) {
 
 export function withRemaining(core, summary) {
   const { due, main, goalMet } = dayStatus(core);
+  const wrong = [];
+  for (const w of summary.wrong || []) {
+    const q = core.byKey.get(String(w.qid));
+    if (q) wrong.push({ qid: q.id, stemEn: q.stemEn, kind: w.kind });
+  }
   return {
     ...summary,
+    wrong,
     remaining: { ...due, estMinutes: estimateMinutes(core.state, due) },
     main: { ...main },
     goalMet,
@@ -162,7 +169,7 @@ export function openSession(core, data) {
   // 채점 뒤 세션 쪽 장부를 맞춘다. [찍었음]으로 같은 카드를 다시 채점할 때도 부른다.
   function settle(cur, item) {
     const a = cur.answered;
-    const entry = { key: cur.key, kind: cur.kind, correct: a.correct, clean: a.clean };
+    const entry = { key: cur.key, kind: cur.kind, main: cur.main, correct: a.correct, clean: a.clean };
     if (cur.resultAt == null) {
       cur.resultAt = data.results.length;
       data.results.push(entry);
@@ -176,6 +183,13 @@ export function openSession(core, data) {
     }
   }
 
+  // 예정 문항을 푼 순서대로: ok 깨끗한 정답 · mid 맞혔지만 깨끗하지 않음 · no 오답.
+  // 옛 판에서 풀던 세션에는 예정 문항 표시가 없어 가릴 수 없으므로 done(결과 모름)으로 준다.
+  function cells() {
+    if (data.results.some((r) => typeof r.main !== 'boolean')) return Array(data.doneMain).fill('done');
+    return data.results.filter((r) => r.main).map((r) => (r.clean ? 'ok' : r.correct ? 'mid' : 'no'));
+  }
+
   function progress() {
     const mainLeft = data.queue.length > 0 || (data.cur != null && data.cur.main);
     return {
@@ -184,6 +198,7 @@ export function openSession(core, data) {
       shown: data.shown,
       reaskLeft: data.reask.length,
       phase: mainLeft || data.endedAt != null ? 'main' : 'reask',
+      cells: cells(),
     };
   }
 
@@ -267,7 +282,7 @@ export function openSession(core, data) {
         statusLabel: STATUS_LABEL[status],
         box: item.box,
         dueDay: dayStr(item.dueDay),
-        dueInDays: item.dueDay == null ? null : item.dueDay - data.day,
+        dueInDays: item.dueDay == null ? null : item.dueDay - (cur.day ?? data.day),
         leech: item.leech,
         becameLeech: a.becameLeech,
         mastered: status === 'mastered',
@@ -288,7 +303,7 @@ export function openSession(core, data) {
       latencyMs: a.latencyMs,
       order: cur.order,
       ts: a.at,
-      today: data.day,
+      today: cur.day ?? data.day,
     });
     a.clean = res.clean;
     a.guessed = guessed;
@@ -335,6 +350,16 @@ export function openSession(core, data) {
       const q = core.byKey.get(cur.key);
       const id = String(optionId);
       if (!q.options.some((o) => o.id === id)) throw core.error('bad-option', `보기에 없는 값: ${optionId}`);
+      // 답을 받기 전에 날짜부터 맞춘다. 전날 띄워 둔 카드(밤새 켜 둔 화면, 새벽 4시를 넘긴 카드)에 온 답은
+      // 새 날의 시도다. 전날 것으로 적으면 같은 자리에서 그 문항이 오늘 복습으로 또 나와 이틀 치로 쳐진다.
+      // 세션은 이 카드까지만 받고 next()에서 닫힌다.
+      core.tick(data);
+      if (core.day !== data.day) {
+        const item = core.item(cur.key);
+        cur.kind = classify(item, core.day);
+        cur.status = statusOf(item);
+      }
+      cur.day = core.day;
       const ts = core.ts();
       const given = opts && Number.isFinite(opts.latencyMs) && opts.latencyMs >= 0 ? opts.latencyMs : ts - cur.at;
       cur.answered = {
