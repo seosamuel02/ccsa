@@ -1,0 +1,47 @@
+// 약점: 예정에 없는 연습을 고른다. 맞혀도 복습 단은 그대로고 틀리면 오늘 다시 나온다(엔진 규칙).
+import { $, html, icon, pct } from './dom.js';
+import { ctx, nav } from './ctx.js';
+
+const row = (attrs, name, sub, value, off) => html`<button class="row" type="button" ${attrs} aria-disabled="${String(!!off)}">
+  <span class="row-main"><b>${name}</b><span>${sub}</span></span>
+  <span class="row-val">${value}${icon('chev', 'chev')}</span></button>`;
+const count = (n) => html`<b class="num">${n}</b>문항`;
+
+export function render() {
+  const t = ctx.engine.today();
+  const w = t.weak;
+  const extra = [];
+  // 시험 전날 · 당일에 쓰는 목록(learn_spec 11장). 그날이 아니어도 남은 것이 있으면 연습으로 풀 수 있다.
+  // 시험 전날: 최종 점검(홈의 시작 버튼)을 한 바퀴 돌고 시간이 남으면 숙달 문항을 빠르게 훑는다(learn_spec 11장).
+  if (t.phase === 'final') {
+    extra.push(row(html`data-mode="quick"`, '전체 빠른 확인', '숙달한 문항을 무작위로 한 번씩', '', false));
+  }
+  $('#s-weak').innerHTML = html`<div class="scroll"><div class="weak-body fill">
+    <header class="page-head" style="padding-left:2px;padding-right:2px">
+      <h1 class="page-title">약점</h1>
+      <p class="page-sub">예정에 없는 연습이에요. 맞혀도 복습 단은 그대로고, 틀리면 오늘 다시 나와요.</p>
+    </header>
+    <div class="q-spacer"></div>
+    ${extra.length ? html`<p class="group-title">시험 전날</p><div class="group">${extra}</div>` : ''}
+    <p class="group-title">약한 주제</p>
+    <div class="group">${w.topics.length
+      ? w.topics.map((x) => row(html`data-mode="topic" data-topic="${x.topic}"`, x.topicKo || x.topic, `최근 복습 ${x.n}번 중 ${x.clean}번 맞힘`, html`<b class="num">${pct(x.rate)}</b>`, false))
+      : html`<p class="empty">복습 기록이 한 주제에 5번 이상 쌓이면 정답률이 낮은 주제 3개가 여기에 나와요.</p>`}</div>
+    <p class="group-title">문항 묶음</p>
+    <div class="group">
+      ${row(html`data-mode="leech"`, '자주 틀리는 문항', '서로 다른 날 세 번 이상 틀린 문항', count(w.leech), w.leech === 0)}
+      ${row(html`data-mode="todayWrong"`, '오늘 틀린 문항 다시', '오늘 틀렸거나 한국어를 본 문항', count(w.todayWrong), w.todayWrong === 0)}
+      ${row(html`data-mode="starred"`, '별표한 문항', '문제 화면의 별로 표시해 둔 문항', count(w.starred), w.starred === 0)}
+    </div>
+  </div></div>`;
+}
+
+export function init() {
+  $('#s-weak').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-mode]');
+    if (!b || b.getAttribute('aria-disabled') === 'true') return;
+    const opts = { mode: b.dataset.mode };
+    if (b.dataset.topic) opts.topic = b.dataset.topic;
+    nav.startSession(opts);
+  });
+}

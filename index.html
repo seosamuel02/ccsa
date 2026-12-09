@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<!-- 매니페스트는 쓰지 않는다: start_url이 주소 끝의 #k=를 덮어써서 홈 화면 앱이 암호를 못 물려받는다 -->
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="CCSA 암기">
+<meta name="format-detection" content="telephone=no">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<title>CCSA 암기</title>
+<link rel="stylesheet" href="styles.css">
+<script>
+/* 첫 그림부터 화면 모드와 글자 크기가 맞게, 모듈보다 먼저 돈다 */
+(function () {
+  var d = document.documentElement, u = {};
+  try { u = JSON.parse(localStorage.getItem('ccsa.ui')) || {}; } catch (e) {}
+  var t = u.theme === 'light' || u.theme === 'dark' ? u.theme : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  d.dataset.theme = t;
+  if (u.ts > 0) d.style.setProperty('--ts', u.ts);
+})();
+</script>
+</head>
+<body>
+<div class="app" id="app">
+
+  <!-- 시작 · 잠금 해제 · 홈 화면에 추가 안내 -->
+  <section class="screen boot" id="s-boot">
+    <div class="scroll"><div class="boot-scroll fill">
+      <div class="boot-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <h1 class="boot-title" id="boot-title">CCSA 암기</h1>
+      <div id="boot-body"><p class="boot-state"><span class="spin"></span><span>여는 중</span></p></div>
+    </div></div>
+    <div class="boot-foot" id="boot-foot"></div>
+  </section>
+
+  <!-- 탭 화면들 -->
+  <div class="tabs" id="tabs" hidden>
+    <section class="screen home" id="s-home" hidden></section>
+    <section class="screen" id="s-weak" hidden></section>
+    <section class="screen" id="s-stats" hidden></section>
+    <section class="screen" id="s-browse" hidden></section>
+    <section class="screen" id="s-prefs" hidden></section>
+    <nav class="tabbar" id="tabbar" aria-label="메뉴"></nav>
+  </div>
+
+  <!-- 문제 풀이 · 피드백(같은 화면의 두 상태) -->
+  <section class="screen quiz" id="s-quiz" hidden>
+    <div class="q-head">
+      <header class="q-top">
+        <button class="icon-btn pressable" id="q-close" type="button" aria-label="그만하기"><span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></button>
+        <p class="q-count num" id="q-count"></p>
+        <button class="icon-btn pressable" id="q-star" type="button" aria-label="별표" aria-pressed="false"><span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/></svg></span></button>
+      </header>
+      <div class="q-progress" id="q-progress" aria-hidden="true"></div>
+    </div>
+    <div class="q-stage" id="q-stage"></div>
+    <footer class="q-bar" id="q-bar">
+      <div class="q-slot">
+        <div class="q-peek" id="q-peek"></div>
+        <div class="q-verdict" id="q-verdict" role="status"></div>
+      </div>
+      <button class="cta" id="q-cta" type="button" aria-disabled="true"></button>
+    </footer>
+  </section>
+
+  <section class="screen result" id="s-result" hidden></section>
+  <section class="screen mock" id="s-mock" hidden></section>
+  <section class="screen detail" id="s-detail" hidden></section>
+
+  <div class="sheets" id="sheets"></div>
+  <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+</div>
+<noscript><p style="padding:24px">자바스크립트를 켜야 쓸 수 있습니다.</p></noscript>
+<script nomodule>document.getElementById('boot-body').textContent = '이 브라우저에서는 열 수 없습니다. iOS와 사파리를 최신 버전으로 올려 주세요.';</script>
+<script type="module" src="js/main.js" onerror="document.getElementById('boot-body').textContent='앱 파일을 받지 못했습니다. 연결을 확인하고 다시 열어 주세요.'"></script>
+</body>
+</html>
