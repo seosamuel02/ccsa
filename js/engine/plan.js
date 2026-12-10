@@ -433,9 +433,12 @@ export function dayStatus(core) {
 
 export function assembleMode(core, mode, size, opts) {
   const list = modeList(core, mode, opts);
-  // 그 모드에 낼 문항이 없으면 '오늘 다시'만으로 세션을 만들지 않는다.
-  if (!list || list.length === 0) return [];
+  if (!list) return [];
   const scan = scanDay(core);
+  // 그 모드에 낼 문항이 없으면 '오늘 다시'만으로 세션을 만들지 않는다.
+  // 다만 최종 점검 · 워밍업은 dayStatus가 '오늘 다시'를 남은 수 · 시작 버튼에 넣으므로, 그것만 남아도 세션을 연다.
+  const carryOnly = (mode === 'final' || mode === 'warmup') && scan.carry.length > 0;
+  if (list.length === 0 && !carryOnly) return [];
   const carry = scan.carry.slice(0, size);
   const inCarry = new Set(scan.carry);
   const body = list.filter((k) => !inCarry.has(k)).slice(0, size - carry.length);
