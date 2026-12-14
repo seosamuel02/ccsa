@@ -187,6 +187,9 @@ export function createCore({ questions, store, now, random, onSaveStatus, onExte
     if (deviceDay > st.clock.day) {
       for (const it of Object.values(st.items)) rolloverItem(it, deviceDay);
       st.clock.day = deviceDay;
+      // 기기 연동: '오늘 다시'를 넘긴 학습일(앱을 연 날)을 적어 둔다. 합칠 때 넘긴 날을 똑같이 맞추려고 쓴다(merge.js).
+      (st.openDays ||= []).push(deviceDay);
+      if (st.openDays.length > 400) st.openDays.splice(0, st.openDays.length - 400);
       changed = true;
     }
     core.day = st.clock.day;
@@ -258,7 +261,11 @@ export function createCore({ questions, store, now, random, onSaveStatus, onExte
         }
         for (const a of it.attempts) {
           if (a[1] > deviceDay) a[1] = deviceDay;
-          if (a[0] > t) a[0] = t;
+          if (a[0] > t) {
+            // 처음 찍힌 시각은 9번에 남긴다(기기 연동이 같은 시도를 알아보게).
+            if (!Number.isFinite(a[9])) a[9] = a[0];
+            a[0] = t;
+          }
         }
       }
       for (const k of Object.keys(st.daily)) {
@@ -267,6 +274,7 @@ export function createCore({ questions, store, now, random, onSaveStatus, onExte
         delete st.daily[k];
       }
       if (st.startDay != null && st.startDay > deviceDay) st.startDay = deviceDay;
+      if (Array.isArray(st.openDays)) st.openDays = st.openDays.filter((d) => d <= deviceDay);
       if (st.session) endSessionData(core, st.session, 'discarded');
     }
     if (st.mock && ahead > 0) st.mock.startedAt -= ahead;

@@ -1,6 +1,6 @@
 // CCSA 암기 — 서비스 워커. 앱 파일과 data.enc를 설치할 때 한꺼번에 캐시하고 캐시에서 먼저 준다.
 // 배포할 때마다 VERSION을 올린다(파일이 하나라도 바뀌면, data.enc만 바뀌어도). 버전은 여기 한 곳에서만 관리한다.
-const VERSION = '2026.12.10-2';
+const VERSION = '2026.12.14-1';
 const CACHE = `ccsa-${VERSION}`;
 const FILES = [
   './',
@@ -14,6 +14,7 @@ const FILES = [
   'js/ui/browse.js',
   'js/ui/ctx.js',
   'js/ui/detail.js',
+  'js/ui/devsync.js',
   'js/ui/dom.js',
   'js/ui/home.js',
   'js/ui/mock.js',
@@ -35,6 +36,7 @@ const FILES = [
   'js/engine/days.js',
   'js/engine/index.js',
   'js/engine/loader.js',
+  'js/engine/merge.js',
   'js/engine/mock.js',
   'js/engine/plan.js',
   'js/engine/questions.js',

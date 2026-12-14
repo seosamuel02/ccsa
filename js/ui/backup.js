@@ -2,6 +2,7 @@
 import { $, html, fmtStamp } from './dom.js';
 import { ctx, nav, LS, applyPrefs } from './ctx.js';
 import { openSheet, confirmSheet, toast } from './sheet.js';
+import { syncEnabled, disableSync } from './devsync.js';
 
 async function exportText() {
   const e = ctx.engine;
@@ -155,6 +156,7 @@ async function checkAndImport(close) {
     text: [
       `${s.exportedAt ? `${fmtStamp(s.exportedAt)}에 내보낸 기록이에요. ` : ''}푼 문항 ${s.items}개 · 시도 ${s.attempts}번${s.mocks ? ` · 모의고사 ${s.mocks}회` : ''}.`,
       '지금 이 기기의 기록은 사라지고 백업의 기록으로 바뀌어요(합치지 않아요).',
+      ...(syncEnabled() ? ['기기 연동은 꺼져요(저장소의 기록과 다시 합쳐지지 않게).'] : []),
     ],
     ok: '바꾸기', cancel: '취소', danger: true,
   });
@@ -167,7 +169,11 @@ async function checkAndImport(close) {
   LS.del('ccsa.sesslog');
   applyPrefs();
   nav.refresh();
-  toast('백업을 가져왔어요.');
+  // 연동을 켜 둔 채면 다음 맞춤에서 저장소 기록이 다시 합쳐져 '바꾸기'가 무르게 된다. 이 기기의 연동을 끈다.
+  if (syncEnabled()) {
+    disableSync();
+    toast('백업을 가져왔어요. 기기 연동은 껐어요.');
+  } else toast('백업을 가져왔어요.');
 }
 
 export function importBackup() {

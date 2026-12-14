@@ -5,6 +5,7 @@ import { openSheet, confirmSheet, toast, dismissToast } from './sheet.js';
 import { exportBackup, importBackup, exportUnread, hasUnread, unreadKB } from './backup.js';
 import { applyUpdate, checkUpdate, swVersion } from './sw-client.js';
 import { reloadAfterRefusal } from './sync.js';
+import { syncLine, syncEnabled, disableSync, openDeviceSync } from './devsync.js';
 
 const TS = [0.9, 1, 1.1, 1.2];
 const THEMES = ['system', 'light', 'dark'];
@@ -69,10 +70,11 @@ export function render(opts) {
         <div class="row"><span class="row-main"><b>${stTitle}</b><span>${stSub}</span></span><span class="row-val">${kb}KB</span></div>
         ${action('export', '백업 내보내기', backupAt ? `마지막 백업 ${fmtStamp(backupAt)}` : '아직 백업한 적이 없어요')}
         ${action('import', '백업 가져오기', '다른 기기나 전에 내보낸 기록으로 바꾸기')}
+        ${action('devsync', '기기 연동', syncLine())}
         ${hasUnread() ? action('unread', '읽지 못한 기록 내보내기', '깨진 기록처럼 앱이 열지 못한 예전 기록이 남아 있어요', `${unreadKB()}KB`) : ''}
         ${action('reset', '진도 지우기', '이 기기의 학습 기록을 모두 지워요', '', 'danger-text')}
       </div>
-      <p class="group-note">홈 화면에서 앱 아이콘을 지우면 기록도 같이 지워져요. 지우기 전에 백업하세요. 기록은 기기마다 따로 저장돼요.</p>
+      <p class="group-note">홈 화면에서 앱 아이콘을 지우면 기록도 같이 지워져요. 지우기 전에 백업하세요. ${syncEnabled() ? '기기 연동이 켜져 있어 연동한 기기끼리 기록을 합쳐 둬요.' : '기록은 기기마다 따로 저장돼요.'}</p>
 
       <p class="group-title">앱</p>
       <div class="group">
@@ -125,9 +127,12 @@ async function restDays() {
 }
 
 async function resetProgress() {
+  const linked = syncEnabled();
   const first = await confirmSheet({
     title: '진도를 지울까요?',
-    text: '이 기기의 학습 기록이 모두 지워져요. 설정은 남아요.',
+    text: linked
+      ? '이 기기의 학습 기록이 모두 지워져요. 설정은 남아요. 기기 연동은 꺼지고, 저장소와 다른 기기의 기록은 그대로예요.'
+      : '이 기기의 학습 기록이 모두 지워져요. 설정은 남아요.',
     ok: '지우기', cancel: '취소', danger: true,
   });
   if (!first) return;
@@ -145,6 +150,8 @@ async function resetProgress() {
     else toast(r.reason === 'quota' ? '저장 공간이 가득 차서 지우지 못했어요. 기기의 저장 공간을 비운 뒤 다시 해 주세요.' : '지우지 못했어요. 다시 해 주세요.');
     return;
   }
+  // 연동을 켜 둔 채면 저장소의 기록이 다시 합쳐져 지운 것이 되살아난다. 이 기기의 연동을 끈다.
+  if (linked) disableSync();
   LS.del('ccsa.sesslog');
   LS.del('ccsa.backupAt');
   try {
@@ -162,6 +169,7 @@ async function onAct(act) {
     case 'import': importBackup(); break;
     case 'unread': exportUnread(); break;
     case 'reset': resetProgress(); break;
+    case 'devsync': openDeviceSync().then(() => nav.refresh()); break;
     case 'rest': restDays(); break;
     case 'a2hs': nav.a2hsSheet(); break;
     case 'update': applyUpdate(); break;

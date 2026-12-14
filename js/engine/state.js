@@ -198,6 +198,26 @@ export function sanitizeState(raw, ts, day) {
     ? raw.mocks.filter((m) => isObj(m) && typeof m.id === 'string' && Array.isArray(m.items))
     : [];
   st.revChanges = Array.isArray(raw.revChanges) ? raw.revChanges.filter(isObj) : [];
+  // 기기 연동: 학습 설정을 바꾼 시각 · 확인한 정답 변경 알림. 없는 옛 기록에는 넣지 않는다.
+  if (isObj(raw.settingsAt)) {
+    const at = {};
+    for (const [k, v] of Object.entries(raw.settingsAt)) if (k in DEFAULT_SETTINGS && Number.isFinite(v)) at[k] = v;
+    if (Object.keys(at).length) st.settingsAt = at;
+  }
+  if (Array.isArray(raw.revAcked)) st.revAcked = raw.revAcked.filter((x) => typeof x === 'string');
+  if (Array.isArray(raw.openDays)) st.openDays = raw.openDays.filter((d) => dayOrNull(d) != null).slice(-400);
+  // 기기 연동: 별표 · 정답 논란 표시를 바꾼 시각 { 문항: { star, doubt } }. 문항 진도와 따로 둔다.
+  if (isObj(raw.flagAt)) {
+    const f = {};
+    for (const [k, v] of Object.entries(raw.flagAt)) {
+      if (!isObj(v)) continue;
+      const e = {};
+      if (Number.isFinite(v.star)) e.star = v.star;
+      if (Number.isFinite(v.doubt)) e.doubt = v.doubt;
+      if (Object.keys(e).length) f[k] = e;
+    }
+    if (Object.keys(f).length) st.flagAt = f;
+  }
   // cleaned = 읽으면서 지운 것이 있다(문항 글). 곧바로 다시 저장해 저장소에서도 없앤다.
   return { ok: true, state: st, cleaned: last.stripped };
 }

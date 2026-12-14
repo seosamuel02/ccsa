@@ -14,6 +14,7 @@ import * as browse from './browse.js';
 import * as prefs from './prefs.js';
 import * as quiz from './quiz.js';
 import * as result from './result.js';
+import { syncSoon } from './devsync.js';
 import * as detail from './detail.js';
 import * as mock from './mock.js';
 
@@ -218,7 +219,11 @@ export function startShell() {
     openDetail: (qid, list) => {
       if (!mock.blocked()) detail.open(qid, list);
     },
-    showResult: result.show,
+    // 세션이 끝나면(결과 화면) 기기 연동을 켜 둔 경우 곧 맞춘다.
+    showResult: (...args) => {
+      result.show(...args);
+      syncSoon();
+    },
     openMock: mock.open,
     dropMock: mock.drop,
     mockReady: mock.ready,

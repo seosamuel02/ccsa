@@ -14,6 +14,7 @@ import { buildProgress, countByStatus, weakTopics } from './stats.js';
 import { rowOf, matchesFilter, questionView, topicRows } from './views.js';
 import { createCore, engineError } from './core.js';
 import { gzip, gunzip, toBase64, fromBase64 } from './crypto.js';
+import { mergeStates, sameShared, attemptCount, syncedSettings, canon, attemptKey } from './merge.js';
 
 export { conditionWords };
 
@@ -197,16 +198,21 @@ export function createEngine(options) {
     // 중복 문항에 붙인 표시는 원본 문항에 단다(중복 문항은 학습에 나오지 않으므로).
     toggleStar(qid) {
       const q = questionOf(qid);
-      const it = core.item(q.dupOf ?? q.key);
+      const key = q.dupOf ?? q.key;
+      const it = core.item(key);
       it.starred = !it.starred;
+      ((core.state.flagAt ||= {})[key] ||= {}).star = core.ts(); // 기기 연동: 나중에 바꾼 쪽의 표시를 따른다
       core.save();
       return it.starred;
     },
 
     flagDoubt(qid, on) {
       const q = questionOf(qid);
-      const it = core.item(q.dupOf ?? q.key);
-      it.doubt = on === undefined ? !it.doubt : !!on;
+      const key = q.dupOf ?? q.key;
+      const it = core.item(key);
+      const next = on === undefined ? !it.doubt : !!on;
+      if (next !== it.doubt) ((core.state.flagAt ||= {})[key] ||= {}).doubt = core.ts(); // 기기 연동: 나중에 바꾼 쪽의 표시를 따른다
+      it.doubt = next;
       core.save();
       return it.doubt;
     },
@@ -214,7 +220,13 @@ export function createEngine(options) {
     settings: {
       get: () => structuredClone(core.state.settings),
       set(patch) {
+        const before = syncedSettings(core.state.settings);
         core.state.settings = mergeSettings(core.state.settings, patch);
+        // 기기 연동: 학습 설정이 실제로 바뀐 것만 하나씩 시각을 적는다(화면 설정 ui · 세션 크기는 기기마다 따로 둔다).
+        const after = syncedSettings(core.state.settings);
+        for (const name of Object.keys(after)) {
+          if (canon(after[name]) !== canon(before[name])) (core.state.settingsAt ||= {})[name] = core.ts();
+        }
         core.save();
         return structuredClone(core.state.settings);
       },
@@ -262,8 +274,94 @@ export function createEngine(options) {
     },
 
     ackRevChanges() {
-      core.state.revChanges = [];
+      const st = core.state;
+      // 기기 연동: 확인한 알림을 적어 둔다(다른 기기의 같은 알림이 합칠 때 되살아나지 않게).
+      if (st.revChanges.length) {
+        st.revAcked = [...new Set([...(st.revAcked || []), ...st.revChanges.map((c) => `${c.key}:${c.toRev}`)])].sort();
+      }
+      st.revChanges = [];
       core.save();
+    },
+
+    // 기기 연동: 다른 기기(저장소)의 기록 글을 이 기기의 기록과 합친다(merge.js).
+    //   remoteText  저장소의 글(내보내기와 같은 모양 · 압축 글도 됨). 없으면(처음) null
+    //   opts.screenOpen  문제 · 모의고사 화면이 열려 있는가. 열려 있고 풀던 세션 · 모의고사가 있으면 이 기기에는 넣지 않는다
+    //   opts.beforeApply({ dropped })  이 기기 기록을 바꾸기 바로 직전에 부른다(바꾸기 전 기록을 떠 두라고).
+    //     false를 돌려주면 이 기기에는 넣지 않는다(떠 두지 못했을 때)
+    // → { ok, applied, changed, busy, upload, payload, added, dropped } 또는 { ok:false, error }
+    //   added = 이 기기에 새로 들어온 시도 수, dropped = 빠진 시도 수(정답이 바뀐 문항의 옛 시도)
+    //   upload = 저장소에 올릴 것이 있다(payload = 올릴 글)
+    async syncMerge(remoteText, opts = {}) {
+      let remote = null;
+      let src = String(remoteText ?? '').trim();
+      if (src) {
+        if (src.startsWith(COMPACT_PREFIX)) {
+          try {
+            src = new TextDecoder().decode(await gunzip(fromBase64(src.slice(COMPACT_PREFIX.length))));
+          } catch {
+            return importFailure('not-json');
+          }
+        }
+        const d = core.clock();
+        const res = parseImport(src, d.getTime(), studyDayNum(d));
+        if (!res.ok) return res;
+        remote = res.state;
+      }
+      // 여기서부터 끝까지 기다림 없이 한 번에 한다(그사이에 답이 끼어들지 않게).
+      core.tick();
+      if (core.checkOutside()) return { ok: false, error: 'stale' };
+      const local = core.state;
+      // 다른 기기의 시계가 앞서 있어도 이 기기의 날짜를 앞으로 당기지 않는다(그 날로 '오늘 다시'를 넘기지도 않는다).
+      const now = core.clock();
+      const merged = mergeStates(local, remote ?? freshState(local.clock.ts, local.clock.day), { maxDay: studyDayNum(now) });
+      merged.clock.day = Math.min(merged.clock.day, Math.max(local.clock.day, studyDayNum(now)));
+      merged.clock.ts = Math.min(merged.clock.ts, Math.max(local.clock.ts, now.getTime()));
+      const changed = !sameShared(merged, local);
+      const busy = !!opts.screenOpen && !!(local.session || local.mock);
+      let applied = false;
+      const keys = (st) => new Set(Object.entries(st.items).flatMap(([k, it]) => it.attempts.map((t) => `${k}|${attemptKey(t)}`)));
+      const have = keys(local);
+      const added = changed ? [...keys(merged)].filter((k) => !have.has(k)).length : 0;
+      const dropped = changed ? Math.max(0, attemptCount(local) + added - attemptCount(merged)) : 0;
+      let refused = false;
+      if (changed && !busy && typeof opts.beforeApply === 'function') {
+        try {
+          refused = opts.beforeApply({ dropped }) === false;
+        } catch {
+          refused = true;
+        }
+      }
+      if (changed && !busy && !refused) {
+        core.state = merged;
+        core.day = merged.clock.day;
+        // 쉬고 있는 세션이 바뀐 문항을 들고 있으면 닫는다(답한 것은 문항에 남아 있고, 못 끝낸 것은 '오늘 다시'로 남는다).
+        const s = merged.session;
+        if (s) {
+          const keys = new Set([...s.queue, ...s.carried, ...s.reask.map((r) => r.key), ...(s.cur ? [s.cur.key] : [])]);
+          // 표시(별표 · 논란)만 바뀐 것은 세션에 상관없다
+          const prog = (it) => (it ? canon({ ...it, starred: null, doubt: null }) : null);
+          const touched = [...keys].some((k) => prog(local.items[k]) !== prog(merged.items[k]));
+          if (touched) endSessionData(core, s, 'discarded');
+        }
+        core.reconcileRevs();
+        core.tick();
+        // 두 기기에서 한 것을 합쳐 오늘 목표를 채웠으면 적어 둔다(답할 때 core.afterAttempt가 하는 것과 같게).
+        if (dayStatus(core).goalMet) (core.state.daily[core.day] ||= { goalMet: false, bonusNew: 0 }).goalMet = true;
+        core.save();
+        applied = true;
+      }
+      const after = applied ? core.state : merged;
+      const upload = !remote || !sameShared(after, remote);
+      const text = JSON.stringify(exportObject(after, core.ts(), core.all.length));
+      let payload = text;
+      if (upload) {
+        try {
+          payload = COMPACT_PREFIX + toBase64(await gzip(new TextEncoder().encode(text)));
+        } catch {
+          payload = text; // 압축이 안 되는 환경이면 그냥 JSON으로 올린다
+        }
+      }
+      return { ok: true, applied, changed, busy: changed && (busy || refused), upload, payload: upload ? payload : null, added: applied ? added : 0, dropped: applied ? dropped : 0 };
     },
 
     resyncClock: () => core.resync(),

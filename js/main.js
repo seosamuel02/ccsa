@@ -8,6 +8,7 @@ import { initSW } from './ui/sw-client.js';
 import { startShell, announceUpdate, announceSave } from './ui/shell.js';
 import { watchOtherTabs, reloadAfterRefusal } from './ui/sync.js';
 import { toast } from './ui/sheet.js';
+import { startDeviceSync } from './ui/devsync.js';
 
 // iOS에서 :active가 손을 대자마자 먹게 한다.
 document.addEventListener('touchstart', () => {}, { passive: true });
@@ -61,6 +62,8 @@ async function boot() {
   });
   await a2hsGuide();
   startShell();
+  // 기기 연동(켜 둔 기기만): 열 때 한 번, 그 뒤로는 앱을 내리거나 돌아올 때 맞춘다. 공부를 막지 않게 뒤에서 한다.
+  startDeviceSync();
 }
 
 boot().catch(() => fatal('앱을 시작하지 못했어요. 다시 열어 주세요.'));
