@@ -40,7 +40,7 @@ export function guideOf(state, day, unseen = 0) {
     case 'consolidate':
       return unseen > 0 ? `남은 새 문항 ${unseen}개 먼저 · ${mocks}` : `복습과 약점 연습 · ${mocks}`;
     case 'mock':
-      return `복습 이어 가기 · 모의고사 ${dDay === 3 ? 'A' : 'B'}는 원할 때`;
+      return `${unseen > 0 ? `남은 새 문항 ${unseen}개 먼저` : '복습 이어 가기'} · 모의고사 ${dDay === 3 ? 'A' : 'B'}는 원할 때`;
     case 'final':
       return '오늘은 최종 점검';
     case 'examDay':
@@ -88,10 +88,12 @@ export function quotaFor(core, scan) {
   const { state, day } = core;
   const exam = examDayOf(state);
   const intakeEnd = exam - 6;
-  const cap = state.settings.newCapPerDay;
   const rest = isRestDay(state, day);
   // 오늘을 시작할 때 남아 있던 새 문항 수. 하루 중에 값이 변하지 않게 오늘 넣은 것을 더해 계산한다.
   const startRemaining = scan.unseen.length + scan.introduced;
+  // D-2는 새 문항을 넣는 마지막 날이다(12-20 사용자 요청). 남은 새 문항을 원하는 만큼 볼 수 있게 이날은 하루 상한을 남은 수까지 연다.
+  const lastIntake = day === exam - 2;
+  const cap = lastIntake ? Math.max(state.settings.newCapPerDay, startRemaining) : state.settings.newCapPerDay;
 
   let base = 0;
   if (!rest) {
@@ -99,7 +101,7 @@ export function quotaFor(core, scan) {
       let days = 0;
       for (let d = day; d <= intakeEnd; d++) if (!isRestDay(state, d)) days += 1;
       base = Math.ceil(startRemaining / Math.max(1, days));
-    } else if (day <= exam - 3) {
+    } else if (day <= exam - 2) {
       base = Math.min(startRemaining, CATCHUP_PER_DAY);
     }
   }
@@ -114,8 +116,8 @@ export function quotaFor(core, scan) {
   const bonus = state.daily[day]?.bonusNew || 0;
   const today = Math.min(base + frontload + bonus, cap, startRemaining);
   const left = Math.max(0, Math.min(today - scan.introduced, scan.unseen.length));
-  // D-2부터는 새 문항을 넣지 않는다. 남은 새 문항은 최종 점검 목록에서 다룬다.
-  const tooLate = day > exam - 3;
+  // D-1부터는 새 문항을 넣지 않는다. 남은 새 문항은 최종 점검 목록에서 다룬다.
+  const tooLate = day > exam - 2;
   const room = cap - Math.max(today, scan.introduced);
   const canAdd = tooLate ? 0 : Math.max(0, Math.min(room, scan.unseen.length - left));
   return { today, introduced: scan.introduced, left, cap, canAdd, frontload, tooLate, restDay: rest };
