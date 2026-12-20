@@ -40,7 +40,7 @@ export function guideOf(state, day, unseen = 0) {
     case 'consolidate':
       return unseen > 0 ? `남은 새 문항 ${unseen}개 먼저 · ${mocks}` : `복습과 약점 연습 · ${mocks}`;
     case 'mock':
-      return dDay === 3 ? '오늘은 모의고사 A와 오답 복습' : '오늘은 모의고사 B와 오답 복습';
+      return `복습 이어 가기 · 모의고사 ${dDay === 3 ? 'A' : 'B'}는 원할 때`;
     case 'final':
       return '오늘은 최종 점검';
     case 'examDay':

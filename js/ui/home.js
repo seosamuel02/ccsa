@@ -14,9 +14,8 @@ const DAY = 86400000;
 
 let size = 20;
 let last = null; // 지난번에 그린 값(바뀐 것만 움직이려고)
-let mainFirst = null; // 모의고사 날에 '오늘 할 일 먼저'를 고른 학습일(그날만)
 
-// 실전 단계(D-3 · D-2)에 먼저 권할 것: 그날의 모의고사 → 그 오답 복습 → (없으면) 오늘 할 일
+// 실전 단계(D-3 · D-2)에 곁들여 권할 것: 그날의 모의고사 → 그 오답 복습
 function mockStep(t) {
   if (!nav.mockReady || !t.mockToday) return null;
   if (!t.mockToday.done) return { take: t.mockToday.variant };
@@ -108,19 +107,15 @@ function startArea(t) {
       <button class="cta" type="button" data-act="resume">${name ? `${name} ` : ''}이어서 풀기<small>${t.session.done} / ${t.session.total}</small></button>`;
   }
   const step = mockStep(t);
-  if (step && mainFirst !== t.day) {
-    const alt = t.main.remaining > 0
-      ? html`<div class="resume-alt"><button class="btn-text muted" type="button" data-act="main-first">오늘 할 일 먼저 풀기</button></div>`
-      : '';
-    return step.take
-      ? html`${alt}<button class="cta" type="button" data-act="mock">모의고사 ${step.take} 시작</button>`
-      : html`${alt}<button class="cta" type="button" data-act="mock-review" data-mock="${step.review.mockId}">모의고사 오답 복습<small>${step.review.remaining}문항</small></button>`;
-  }
   const opt = t.sizes.find((s) => s.size === size);
   const cta = opt && opt.count > 0
     ? html`<button class="cta" type="button" data-act="start">${opt.count}문항 시작<small>약 ${opt.minutes}분</small></button>`
     : html`<button class="cta" type="button" data-act="start" aria-disabled="true">${t.goalMet ? '오늘 할 일을 다 했어요' : '지금 낼 문항이 없어요'}</button>`;
-  return html`${step ? html`<div class="resume-alt"><button class="btn-text" type="button" data-act="mock-first">${step.take ? `모의고사 ${step.take} 먼저` : '모의고사 오답 복습 먼저'}</button></div>` : ''}
+  // 모의고사는 권하기만 한다(첫 버튼은 늘 문항 풀기). 누르면 바로 모의고사 · 오답 복습으로 간다.
+  const alt = !step ? '' : step.take
+    ? html`<button class="btn-text" type="button" data-act="mock">모의고사 ${step.take} 보기</button>`
+    : html`<button class="btn-text" type="button" data-act="mock-review" data-mock="${step.review.mockId}">모의고사 오답 복습 ${step.review.remaining}문항</button>`;
+  return html`${alt ? html`<div class="resume-alt">${alt}</div>` : ''}
     <div class="seg seg-count" role="radiogroup" aria-label="한 번에 풀 문항 수" style="--n:4;--i:${SIZES.indexOf(size)}">
       <span class="seg-thumb"></span>
       ${SIZES.map((n) => html`<button type="button" role="radio" aria-checked="${String(n === size)}" data-size="${n}">${n}</button>`)}
@@ -183,7 +178,7 @@ function extraRows(t) {
   const done = ctx.engine.mockResults().length;
   let sub = done ? `지난 결과 ${done}회 · 시험처럼 시간 재고 풀기` : '시험처럼 시간 재고 풀기';
   if (t.mock) sub = t.mock.remainingMs > 0 ? `푸는 중 · ${t.mock.total}문항 가운데 ${t.mock.answered}문항에 답함` : '시간이 끝났어요 · 채점 전';
-  else if (m && !m.done) sub = `오늘은 모의고사 ${m.variant}를 치르는 날이에요`;
+  else if (m && !m.done) sub = `원할 때 모의고사 ${m.variant}를 볼 수 있어요`;
   else if (m) {
     const rv = ctx.engine.mockReview();
     sub = rv && rv.remaining > 0 ? `오늘 모의고사 ${m.variant}를 치렀어요 · 오답 복습 ${rv.remaining}문항 남음` : `오늘 모의고사 ${m.variant}와 오답 복습을 마쳤어요`;
@@ -233,8 +228,6 @@ function onClick(e) {
     case 'mock': nav.openMock({ grade: b.dataset.grade === '1' }); break;
     case 'mock-drop': nav.dropMock(); break;
     case 'mock-review': nav.startSession({ mode: 'mockWrong', mockId: b.dataset.mock }); break;
-    case 'main-first': mainFirst = eng.today().day; render(); break;
-    case 'mock-first': mainFirst = null; render(); break;
     case 'a2hs': nav.a2hsSheet(); break;
     case 'backup': nav.tab('prefs', { open: 'export' }); break;
     case 'clock': eng.resyncClock(); render(); toast('기기 날짜에 맞췄어요.'); break;
