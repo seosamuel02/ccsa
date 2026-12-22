@@ -18,7 +18,7 @@ import { mergeStates, sameShared, attemptCount, syncedSettings, canon, attemptKe
 
 export { conditionWords };
 
-const MODES = ['today', 'leech', 'topic', 'todayWrong', 'starred', 'final', 'quick', 'warmup', 'mockWrong'];
+const MODES = ['today', 'leech', 'topic', 'todayWrong', 'starred', 'final', 'quick', 'warmup', 'mockWrong', 'more'];
 const COMPACT_PREFIX = 'CCSAZ1:';
 const MAX_SESSION = 200;
 

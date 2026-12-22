@@ -8,7 +8,7 @@ const SIZES = [10, 20, 30, 40];
 const CELL = { mastered: 'k', box1: 'l', box2: 'l', box3: 'l', relearn: 'm' };
 const MODE_LABEL = {
   leech: '자주 틀리는 문항', topic: '약한 주제', todayWrong: '오늘 틀린 문항', starred: '별표한 문항',
-  final: '최종 점검', quick: '전체 빠른 확인', warmup: '워밍업', mockWrong: '모의고사 오답',
+  final: '최종 점검', quick: '전체 빠른 확인', warmup: '워밍업', mockWrong: '모의고사 오답', more: '더 풀기',
 };
 const DAY = 86400000;
 
@@ -38,7 +38,7 @@ function title(t) {
 // 날짜별 안내 한 줄은 엔진이 준다. 문장으로 끝나는 세 가지만 화면의 말투로 바꿔 쓴다(나머지는 낱말 묶음이라 그대로).
 function guideText(t) {
   if (t.phase === 'after') return '시험일이 지났어요';
-  if (t.phase === 'examDay') return '오전 워밍업 30문항 이하 · 시험 전에는 앱을 닫아요';
+  if (t.phase === 'examDay' && t.counts.new === 0) return '오전 워밍업 30문항 이하 · 시험 전에는 앱을 닫아요';
   if (t.phase === 'intake' && t.counts.new === 0) return '새 문항은 모두 봤어요 · 복습을 이어 가요';
   return t.guide;
 }
@@ -110,7 +110,8 @@ function startArea(t) {
   const opt = t.sizes.find((s) => s.size === size);
   const cta = opt && opt.count > 0
     ? html`<button class="cta" type="button" data-act="start">${opt.count}문항 시작<small>약 ${opt.minutes}분</small></button>`
-    : html`<button class="cta" type="button" data-act="start" aria-disabled="true">${t.goalMet ? '오늘 할 일을 다 했어요' : '지금 낼 문항이 없어요'}</button>`;
+    // 오늘 할 일을 마쳤으면 막지 않고 [더 풀기]로 계속 푼다(12-22 사용자 요청).
+    : html`<button class="cta" type="button" data-act="more">더 풀기 ${size}문항<small>${t.goalMet ? '오늘 할 일을 다 했어요 · ' : ''}안 푼 · 자주 틀린 문항부터</small></button>`;
   // 모의고사는 권하기만 한다(첫 버튼은 늘 문항 풀기). 누르면 바로 모의고사 · 오답 복습으로 간다.
   const alt = !step ? '' : step.take
     ? html`<button class="btn-text" type="button" data-act="mock">모의고사 ${step.take} 보기</button>`
@@ -221,6 +222,7 @@ function onClick(e) {
   const eng = ctx.engine;
   switch (b.dataset.act) {
     case 'start': nav.startSession({ mode: ctx.engine.today().main.mode, size }); break;
+    case 'more': nav.startSession({ mode: 'more', size }); break;
     case 'resume': nav.resumeSession(); break;
     case 'discard': eng.discardSession(); render(); break;
     case 'plate': nav.tab('browse', { view: 'plate' }); break;

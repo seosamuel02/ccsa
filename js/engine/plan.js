@@ -44,7 +44,7 @@ export function guideOf(state, day, unseen = 0) {
     case 'final':
       return '오늘은 최종 점검';
     case 'examDay':
-      return '오전 워밍업 30문항 이하 · 시험 전에는 앱을 닫습니다';
+      return unseen > 0 ? `남은 새 문항 ${unseen}개 먼저 · 워밍업은 약점 탭에` : '오전 워밍업 30문항 이하 · 시험 전에는 앱을 닫습니다';
     default:
       return '시험일이 지났습니다';
   }
@@ -91,8 +91,8 @@ export function quotaFor(core, scan) {
   const rest = isRestDay(state, day);
   // 오늘을 시작할 때 남아 있던 새 문항 수. 하루 중에 값이 변하지 않게 오늘 넣은 것을 더해 계산한다.
   const startRemaining = scan.unseen.length + scan.introduced;
-  // D-2는 새 문항을 넣는 마지막 날이다(12-20 사용자 요청). 남은 새 문항을 원하는 만큼 볼 수 있게 이날은 하루 상한을 남은 수까지 연다.
-  const lastIntake = day === exam - 2;
+  // D-2부터 시험 날까지는 남은 새 문항을 원하는 만큼 볼 수 있게 하루 상한을 남은 수까지 연다(12-20 · 12-22 사용자 요청).
+  const lastIntake = day >= exam - 2 && day <= exam;
   const cap = lastIntake ? Math.max(state.settings.newCapPerDay, startRemaining) : state.settings.newCapPerDay;
 
   let base = 0;
@@ -103,6 +103,9 @@ export function quotaFor(core, scan) {
       base = Math.ceil(startRemaining / Math.max(1, days));
     } else if (day <= exam - 2) {
       base = Math.min(startRemaining, CATCHUP_PER_DAY);
+    } else if (day <= exam) {
+      // 시험 전날 · 당일: 남은 새 문항을 모두 오늘 할 일에 넣는다(12-22 사용자 요청).
+      base = startRemaining;
     }
   }
   base = Math.min(base, cap);
@@ -116,8 +119,8 @@ export function quotaFor(core, scan) {
   const bonus = state.daily[day]?.bonusNew || 0;
   const today = Math.min(base + frontload + bonus, cap, startRemaining);
   const left = Math.max(0, Math.min(today - scan.introduced, scan.unseen.length));
-  // D-1부터는 새 문항을 넣지 않는다. 남은 새 문항은 최종 점검 목록에서 다룬다.
-  const tooLate = day > exam - 2;
+  // 시험이 지나면 새 문항을 넣지 않는다.
+  const tooLate = day > exam;
   const room = cap - Math.max(today, scan.introduced);
   const canAdd = tooLate ? 0 : Math.max(0, Math.min(room, scan.unseen.length - left));
   return { today, introduced: scan.introduced, left, cap, canAdd, frontload, tooLate, restDay: rest };
@@ -381,6 +384,22 @@ export function modeList(core, mode, opts = {}) {
         keysOf((q) => seen(q) && items[q.key].box === 4 && !items[q.key].relearnPending && !attemptedToday(items[q.key], day)),
         core.random,
       );
+    case 'more': {
+      // 더 풀기: 오늘 할 일을 마친 뒤 계속 풀 문항. 오늘 안 푼 문항 가운데 안 본 것 → 자주 틀린 것 → 낮은 단 순, 숙달은 맨 뒤.
+      // 오늘 모두 풀었으면 전체에서 같은 순서로 다시 낸다(12-22 사용자 요청).
+      const rank = (k) => {
+        const it = items[k];
+        if (!it || it.seenCount === 0) return [0, 0, 0];
+        return [it.box === 4 ? 2 : 1, -(it.leech ? 1000 : 0) - it.lapses, it.box];
+      };
+      const all = shuffleArray(core.qs.map((q) => q.key), core.random);
+      const fresh = all.filter((k) => !attemptedToday(items[k], day));
+      return (fresh.length ? fresh : all).sort((a, b) => {
+        const ra = rank(a);
+        const rb = rank(b);
+        return ra[0] - rb[0] || ra[1] - rb[1] || ra[2] - rb[2];
+      });
+    }
     case 'mockWrong': {
       const mock = opts.mockId ? state.mocks.find((m) => m.id === opts.mockId) : state.mocks.at(-1);
       if (!mock) return [];
@@ -408,8 +427,9 @@ export function dayStatus(core) {
 
   let main;
   let sizes;
-  if (dDay === 1 || dDay === 0) {
-    const list = dDay === 1 ? finalListToday(core) : warmupList(core);
+  // 시험 날에도 주 학습은 '오늘 할 일'이다(남은 새 문항 · 복습). 워밍업은 약점 탭에서 고른다(12-22 사용자 요청).
+  if (dDay === 1) {
+    const list = finalListToday(core);
     // 오늘 한 번 푼 문항은 끝난 것으로 치고, 그 가운데 '오늘 다시'가 남은 것만 더한다.
     const fresh = remainingToday(core, list).length;
     main = {

@@ -16,6 +16,10 @@ export function render() {
   if (t.phase === 'final') {
     extra.push(row(html`data-mode="quick"`, '전체 빠른 확인', '숙달한 문항을 무작위로 한 번씩', '', false));
   }
+  // 시험 날의 주 학습은 '오늘 할 일'이라 워밍업은 여기서 고른다(12-22).
+  if (t.phase === 'examDay') {
+    extra.push(row(html`data-mode="warmup"`, '워밍업', '자주 틀림 · 어제부터 틀린 문항 · 30문항까지', count(t.warmup.remaining), t.warmup.remaining === 0));
+  }
   // 마지막 모의고사에서 틀렸거나 표시한 문항(치른 적이 있을 때만 줄이 생긴다)
   const rv = nav.mockReady ? ctx.engine.mockReview() : null;
   const mockRow = rv && rv.total > 0
@@ -27,7 +31,7 @@ export function render() {
       <p class="page-sub">예정에 없는 연습이에요. 맞혀도 복습 단은 그대로고, 틀리면 오늘 다시 나와요.</p>
     </header>
     <div class="q-spacer"></div>
-    ${extra.length ? html`<p class="group-title">시험 전날</p><div class="group">${extra}</div>` : ''}
+    ${extra.length ? html`<p class="group-title">${t.phase === 'examDay' ? '시험 당일' : '시험 전날'}</p><div class="group">${extra}</div>` : ''}
     <p class="group-title">약한 주제</p>
     <div class="group">${w.topics.length
       ? w.topics.map((x) => row(html`data-mode="topic" data-topic="${x.topic}"`, x.topicKo || x.topic, `최근 복습 ${x.n}번 중 ${x.clean}번 맞힘`, html`<b class="num">${pct(x.rate)}</b>`, false))

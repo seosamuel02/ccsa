@@ -76,7 +76,10 @@ function render() {
       ${next && next.count > 0
         ? html`<button class="cta" type="button" data-act="more">이어서 ${next.count}문항<small>약 ${next.minutes}분</small></button>
             <button class="cta alt" type="button" data-act="done">끝</button>`
-        : html`<button class="cta" type="button" data-act="done">${s.goalMet ? '홈으로' : '끝'}</button>`}
+        : main.remaining === 0
+          ? html`<button class="cta" type="button" data-act="extra">더 풀기 ${t.lastSize}문항<small>안 푼 · 자주 틀린 문항부터</small></button>
+            <button class="cta alt" type="button" data-act="done">${s.goalMet ? '홈으로' : '끝'}</button>`
+          : html`<button class="cta" type="button" data-act="done">${s.goalMet ? '홈으로' : '끝'}</button>`}
     </div>`;
 }
 
@@ -85,6 +88,9 @@ function onClick(e) {
   if (!b || !sum) return;
   if (b.dataset.open) {
     nav.openDetail(b.dataset.open, sum.wrong.map((w) => w.qid));
+  } else if (b.dataset.act === 'extra') {
+    const t = ctx.engine.today();
+    if (!nav.startSession({ mode: 'more', size: t.lastSize }, { swap: true })) nav.closeCover();
   } else if (b.dataset.act === 'more') {
     const t = ctx.engine.today();
     if (!nav.startSession({ mode: t.main.mode, size: t.lastSize }, { swap: true })) nav.closeCover();
