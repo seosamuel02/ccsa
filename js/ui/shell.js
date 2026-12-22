@@ -9,6 +9,7 @@ import { takeSyncNote } from './sync.js';
 import { guideSteps, GUIDE_WHY, GUIDE_FIRST } from './unlock.js';
 import * as home from './home.js';
 import * as weak from './weak.js';
+import * as exam from './mocktab.js';
 import * as stats from './stats.js';
 import * as browse from './browse.js';
 import * as prefs from './prefs.js';
@@ -21,11 +22,12 @@ import * as mock from './mock.js';
 const TABS = [
   ['home', '홈', 'home'],
   ['weak', '약점', 'weak'],
+  ['exam', '모의고사', 'clock'],
   ['stats', '진행', 'stats'],
   ['browse', '문항', 'grid'],
   ['prefs', '설정', 'prefs'],
 ];
-const pages = { home, weak, stats, browse, prefs };
+const pages = { home, weak, exam, stats, browse, prefs };
 const LAYERS = ['#tabs', '#s-quiz', '#s-result', '#s-mock', '#s-detail'];
 let current = 'home';
 let started = false;
@@ -229,7 +231,7 @@ export function startShell() {
     mockReady: mock.ready,
     depth: () => stack.length - 1,
   });
-  for (const m of [home, weak, stats, browse, prefs, quiz, result, detail, mock]) m.init();
+  for (const m of [home, weak, exam, stats, browse, prefs, quiz, result, detail, mock]) m.init();
 
   const tabs = $('#tabs');
   stack.push(tabs);

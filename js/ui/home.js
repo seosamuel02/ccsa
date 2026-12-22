@@ -173,7 +173,7 @@ export function render({ animate = false } = {}) {
 
 // 모의고사로 가는 줄. 실전 단계(D-3 · D-2)에는 그날 치를 모의고사를 알려 준다.
 function extraRows(t) {
-  if (!nav.mockReady || t.phase === 'after' || t.phase === 'examDay') return '';
+  if (!nav.mockReady) return '';
   const m = t.mockToday;
   const done = ctx.engine.mockResults().length;
   let sub = done ? `지난 결과 ${done}회 · 시험처럼 시간 재고 풀기` : '시험처럼 시간 재고 풀기';
